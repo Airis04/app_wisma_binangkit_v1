@@ -82,7 +82,7 @@ export async function PATCH(request: Request) {
       data: {
         nama_lengkap: parsed.nama_lengkap,
         no_telepon: parsed.no_telepon,
-        ...(hashedPassword ? { password: hashedPassword } : {}),
+        ...(hashedPassword ? { password: hashedPassword, versi_token: { increment: 1 } } : {}),
       },
       select: {
         id_user: true,

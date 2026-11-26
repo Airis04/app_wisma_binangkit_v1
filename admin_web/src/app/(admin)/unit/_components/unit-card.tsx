@@ -111,7 +111,7 @@ export default function UnitCard({ unit }: Props) {
               </p>
             </div>
             <div className="rounded-lg border border-gray-200 bg-[#F9FAFB] px-4 py-3 text-left md:text-right">
-              <p className="text-xs text-gray-500">Harga per malam</p>
+              <p className="text-xs text-gray-500">Tarif dasar per malam</p>
               <p className="text-lg font-bold text-[#1E3A8A]">
                 {formatRupiah(unit.harga_per_malam)}
               </p>
@@ -144,6 +144,7 @@ export default function UnitCard({ unit }: Props) {
           )}
 
           <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
+            <Button asChild variant="outline" size="sm"><Link href={`/unit/${unit.id_unit}/tarif`}>Tarif Periode</Link></Button>
             <Button
               asChild
               variant="outline"

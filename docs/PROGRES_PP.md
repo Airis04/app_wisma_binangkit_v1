@@ -1,0 +1,545 @@
+# Progres Proyek Profesional Wisma Binangkit
+
+## Status terakhir — 26 November 2026
+
+Dua P2 UX reservasi Android selesai pada implementasi. Ringkasan tanggal, malam,
+subtotal, dan total tetap terlihat sebelum konfirmasi; nominal dipusatkan pada
+ringkasan. Material ExpansionTile “Lihat rincian tarif per malam” membuka/menutup
+seluruh tanggal dan tarif lokal tanpa API atau create tambahan. Perbandingan
+malam berubah tetap berada di luar rincian tertutup, termasuk ketika total sama.
+Riwayat menggunakan komponen yang sama tanpa accordion/kartu bersarang.
+
+Pemilih checkout menggunakan DateUtils dan batas minimum hari setelah check-in.
+Checkout dinonaktifkan sebelum check-in dipilih. Input manual tanggal yang sama
+atau lebih awal ditolak oleh date picker. Jika check-in menginvalidasi checkout,
+checkout dikosongkan dan petunjuk memilih ulang diumumkan melalui live region.
+Checkout yang masih sah dipertahankan. Setiap perubahan tanggal membersihkan
+penawaran lama; konfirmasi dan nominal menunggu penawaran terbaru berhasil.
+Batas akhir checkout mencakup hari setelah check-in terakhir pada kalender;
+durasi maksimum yang dapat dipilih tidak melampaui MAX_NIGHTS=366 pada backend.
+
+Pemeriksaan otomatis terbaru: Flutter analyze bersih; seluruh 45/45 tes lulus
+(10 kasus P2 baru serta regresi P1/pengingat ringkas). Masa inap 1/60 malam,
+lebar 320/teks 200%, label aksesibilitas, perbandingan total berubah/tetap,
+input checkout tidak sah, check-in berubah, batas kalender, penawaran gagal,
+dan buka/tutup tanpa permintaan baru diuji dengan data tiruan. Satu tes lama
+disesuaikan agar menunggu posisi gulir selesai sebelum mengetuk persetujuan.
+APK debug berhasil dibangun dengan API http://127.0.0.1:3000/api.
+
+APK terbaru juga dipasang sebagai pembaruan pada Samsung SM A075F/Android 16.
+Pemeriksaan fisik memakai penawaran nyata 20–23 Desember (tiga malam), tanpa
+mengonfirmasi reservasi baru: checkout nonaktif sebelum check-in, minimum
+checkout 21 Desember dan tanggal sebelumnya nonaktif, ringkasan/subtotal/total,
+buka/tutup seluruh malam 20–22, serta checkout lama dikosongkan saat check-in
+diubah menjadi 23 Desember diperiksa. Penawaran lama hilang dan petunjuk muncul.
+Teks 200% serta Back dari detail/katalog/unit/reservasi diperiksa. Mode malam
+sistem sempat diuji; aplikasi tetap memakai tema terang yang sudah ada, bukan
+dukungan tema gelap baru. Font dan mode malam dikembalikan ke 1.0/no.
+
+Pengingat/detail pesanan Menunggu Konfirmasi yang sudah ada menampilkan “Bukti
+sedang diperiksa”. Ini tidak membuktikan proses upload pada putaran ini.
+Belum diuji di HP: 60 malam, perubahan harga nyata, pembayaran aktif/upload,
+expiry tepat waktu, TalkBack dan keseluruhan putaran gabungan. Lebar 320 dan
+kasus tersebut yang tercakup tes widget tetap dibedakan dari bukti perangkat.
+
+Tidak ada perubahan backend, database, dependency, atau migration. Hold,
+idempotensi, penguncian, snapshot, pemulihan ID/upload, polling bersama,
+checkout eksklusif, bukti privat, dan persetujuan harga P1 dipertahankan.
+Tes backend historis tidak dijalankan ulang; perilaku produksi tidak diklaim.
+Peringatan kompatibilitas mendatang Gradle/AGP/Kotlin/KGP masih ada.
+
+Putaran uji HP gabungan P2/P1 (pembayaran aktif, unggah, expiry, Back, TalkBack)
+tersedia pada [UX_RESERVASI_P1.md](UX_RESERVASI_P1.md). Hasil pemeriksaan fisik
+dibedakan dari tes otomatis pada panduan tersebut. Lokasi APK tetap
+`tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk`.
+Midtrans, refund, perubahan jadwal, promo, dan RabbitMQ tetap tahap berikutnya.
+
+## Pengingat pesanan ringkas — 26 November 2026
+
+Penyajian pesanan aktif Android diringkas menggunakan skill Impeccable dan konteks
+produk yang sudah ada. Katalog menampilkan paling banyak satu pengingat setelah
+sapaan: satu pesanan membuka ID yang sama, beberapa pesanan membuka Riwayat
+terfilter, dan tanpa pesanan aktif tidak ada ruang panel. Paragraf teknis berulang
+dihilangkan. Badge Material pada navigasi Riwayat menghitung pembayaran yang masih
+berlaku untuk akun login.
+
+Tahap pembayaran Pesan Unit memakai satu ringkasan unit, tanggal/malam, nomor,
+status, total, dan tenggat backend; dilanjutkan rincian malam, instruksi transfer,
+serta unggah bukti tanpa kartu total/pesanan ganda. Cari tanggal lain mempertahankan
+satu pengingat pesanan sebelumnya. Tanggal yang cocok mengarahkan ke ID yang
+dikenali. Menunggu Konfirmasi memakai teks “Bukti sedang diperiksa”/“Lihat detail”
+tanpa tenggat atau ajakan membayar. Hold lewat tidak dihitung sebagai pembayaran
+aktif; UI tidak membatalkan, menghapus, atau memperpanjang pesanan.
+
+Provider inbox dipakai bersama katalog, reservasi, dan Riwayat. Satu polling
+foreground 10 detik menggantikan timer per halaman; permintaan yang masih berjalan
+tidak ditumpuk. Satu timer bersama mengikuti tenggat terdekat untuk menyembunyikan
+ajakan pembayaran saat kedaluwarsa, tanpa menulis status backend. Data yang sudah
+ada tetap ditampilkan saat refresh/gagal jaringan; akses pesanan tetap tersedia
+saat daftar unit gagal. Cache akun sebelumnya tidak ditampilkan saat akun berubah.
+
+| Pemeriksaan terbaru | Hasil |
+|---|---|
+| `flutter analyze --no-pub` | Bersih |
+| `flutter test --no-pub --reporter expanded` | 35/35 lulus, termasuk regresi P1 dan 11 kasus baru |
+| Widget: nol/satu/beberapa, ID sama tanpa create, status review/expired, badge akun, polling tunggal, kegagalan jaringan | Lulus dengan repository tiruan |
+| Widget: lebar 320, teks 200%, label semantics dan target sentuh Android | Lulus |
+| Build APK debug, API `http://127.0.0.1:3000/api` | Berhasil |
+| Samsung SM A075F, Android 16 | APK dipasang sebagai pembaruan; katalog tanpa pesanan aktif, Riwayat, teks 200%, force-stop/buka kembali dengan sesi tetap tersimpan diperiksa |
+| HP: satu/beberapa pembayaran aktif, status pemeriksaan bukti, expiry tepat waktu, TalkBack, alur upload | Belum diperiksa pada data nyata; tidak dibuat pesanan baru untuk pemeriksaan visual ini |
+
+Ukuran teks HP dikembalikan ke 100% setelah pemeriksaan. Pemeriksaan screenshot
+tidak membuktikan seluruh gejala kedipan/performa hilang; observasi 30–40 detik
+dan TalkBack tetap ada pada panduan manual. Navigasi kembali/pemulihan ID sudah
+diuji otomatis; gesture Back Android dalam alur pembayaran masih perlu uji manual.
+
+Tidak ada perubahan backend, database, dependency, atau toolchain Android pada
+tahap ini. Tidak ada migration. Tes backend historis di bawah tidak dijalankan
+ulang. Aturan fondasi/harga dan pemberitahuan harga berubah tetap dipertahankan.
+Build masih memberi peringatan kompatibilitas mendatang Gradle/AGP/Kotlin/KGP.
+APK: `tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk`.
+Panduan lengkap dan lokasi source: [UX_RESERVASI_P1.md](UX_RESERVASI_P1.md).
+Dua backlog P2 serta Midtrans/refund/perubahan jadwal/kupon/RabbitMQ tetap ditunda.
+
+## Koreksi kedipan — 26 November 2026
+
+Pengguna melaporkan tampilan seperti refresh/kedip tanpa disentuh. Satu sumber
+kedipan direproduksi melalui widget test: ketika daftar pesanan kosong dipoll
+setiap 10 detik, panel loading muncul sebentar lalu hilang dan menggeser katalog.
+Koreksi pada ActiveReservationsPanel membedakan loading pertama dengan refresh
+berbekal hasil sebelumnya. Cache kosong kini tetap tersembunyi selama polling;
+loading pertama, pesan gagal, serta pembaruan status backend tetap tersedia.
+
+Tiga tes regresi ditambahkan untuk posisi katalog selama polling kosong,
+loading pertama, dan pemutakhiran pesanan yang sudah tampil. Tes kedipan gagal
+sebelum koreksi dan lulus sesudahnya. Seluruh tes Flutter 24/24 lulus, analisis
+statis bersih, dan APK debug USB berhasil dibangun ulang. Tidak ada perubahan
+interval polling, request pembuatan reservasi, backend, dependency, atau database.
+Tes backend yang tercatat pada bagian 25 November tidak dijalankan ulang untuk
+koreksi tampilan ini.
+
+Log I/VRI yang dilaporkan merupakan log berlevel informasi dan bukan bukti
+exception Flutter. ADB belum mendeteksi HP saat pemeriksaan ini sehingga koreksi
+belum diverifikasi secara visual pada perangkat pengguna. Hasil tes widget tidak
+dianggap membuktikan seluruh gejala fisik telah hilang.
+
+Uji manual tambahan: dengan akun tanpa pesanan aktif, biarkan katalog terbuka
+30–40 detik. Panel Memeriksa pesanan aktif tidak boleh muncul-hilang setiap
+10 detik dan posisi konten harus tetap. Bila masih berkedip, catat halaman dan
+intervalnya agar penyebab lain dapat ditelusuri.
+
+## Tiga P1 UX reservasi — 25 November 2026
+
+Tiga P1 UX reservasi tamu telah diimplementasikan sesuai prioritas pengguna:
+
+- Konfirmasi eksplisit dengan penjelasan pembuatan pesanan dan hold 15 menit
+  sebelum tombol. Setelah berhasil, nomor, status, dan tenggat dari backend
+  ditampilkan; pembukaan ulang tidak membuat tenggat baru.
+- Panel Pesanan Anda tersedia pada katalog dan halaman reservasi. Referensi
+  pesanan dipulihkan dari API akun dan terpisah dari penawaran tanggal baru.
+  Lanjutkan pesanan membuka detail ID yang sama. Respons konfirmasi terputus
+  dapat dipulihkan melalui daftar API tanpa konfirmasi ulang. Status dimuat
+  ulang saat resume, kembali dari detail, dan polling pada panel yang terlihat.
+- Pemberitahuan harga berubah berada sebelum rincian dan persetujuan. Tarif lama
+  dan terbaru ditandai berdasarkan tanggal, termasuk saat total tetap sama.
+  Persetujuan kedua tetap eksplisit dan idempotency key dipertahankan.
+
+Perubahan dibatasi Flutter, pengujian dan dokumentasi. Tidak ada perubahan API,
+skema, dependency, pembatalan otomatis, atau perubahan jadwal. Aturan harga,
+snapshot, hold, checkout eksklusif, locking/idempotensi dan bukti privat tetap
+menggunakan implementasi backend yang ada. Working tree pengguna dipertahankan;
+tidak ada commit atau reset database aplikasi.
+
+Pemeriksaan pada tahap ini:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Flutter analyze --no-pub | Bersih, tidak ada issue |
+| Flutter test --no-pub | 21/21 lulus; termasuk 11 tes P1 baru |
+| Regresi backend test:integration | 10/10 lulus, database sementara terpisah |
+| Regresi backend test:pricing | 17/17 lulus, database sementara terpisah |
+| Build APK debug --no-pub | Berhasil; API USB 127.0.0.1:3000/api |
+| Teks panjang dan skala teks 200%, lebar 320 | Lulus dalam widget test pada halaman reservasi/detail |
+| Navigasi kembali, lifecycle resume, rekonstruksi aplikasi | Lulus dalam widget test dengan data backend tiruan |
+| Visual, TalkBack, gesture Android, force-stop nyata | Belum terverifikasi; ADB tidak mendeteksi perangkat |
+
+Rekonstruksi widget dan simulasi lifecycle tidak dianggap bukti force-stop nyata
+pada HP. Build masih memberi peringatan kompatibilitas mendatang untuk Gradle
+8.12.0, AGP 8.9.1, Kotlin 2.1.0 dan penggunaan KGP/plugin; upgrade toolchain tidak
+dimasukkan ke perubahan UX ini.
+
+Dua P2 tetap menjadi backlog: ringkasan/rincian tagihan panjang yang dapat dibuka,
+serta pembatasan checkout pada pemilih tanggal. Penyesuaian pembungkusan teks
+yang diperlukan untuk P1 tidak mengubah kedua perilaku tersebut.
+
+Panduan pengujian HP dan lokasi perubahan ada pada
+[UX_RESERVASI_P1.md](UX_RESERVASI_P1.md). Konteks produk bersama tersedia pada
+[PRODUCT.md](../PRODUCT.md) dan konteks Android pada
+[tamu_mobile/PRODUCT.md](../tamu_mobile/PRODUCT.md). Seluruh uji manual Tahap 2A
+dan keberhasilan ulang reset password di HP masih memerlukan konfirmasi tersendiri.
+
+## Perbaikan login — 24 November 2026
+
+Login admin diperkuat setelah pengguna melaporkan Edge biasa mengirim form sebagai
+GET dengan kredensial di query URL. Form kini dirender server dengan fallback POST,
+pesan kegagalan sesi terlihat, dan URL login lama dibersihkan. Pengujian login
+development 8/8, startup/restart 2/2, fondasi 10/10, serta produksi 13/13 lulus;
+build produksi, TypeScript dan lint lulus (tiga warning gambar bawaan).
+Pada 24 November 2026, pengguna mengonfirmasi login pada Edge biasa sudah berhasil
+setelah koreksi. Konfirmasi ini mencakup login admin; hasil uji manual fitur harga
+Tahap 2A tetap menunggu konfirmasi terpisah.
+
+Koreksi lanjutan: header no-referrer pada patch awal membuat submit native browser
+mengirim Origin null dan ditolak Server Actions. Header dokumen login telah
+diganti strict-origin; akses resource development mengizinkan alamat IPv4 privat
+milik mesin ini secara eksplisit. Uji Edge sungguhan dengan profil sementara,
+JavaScript aktif/nonaktif melalui LAN: 3/3 lulus. Uji login 8/8 dan produksi 13/13
+juga lulus setelah koreksi. Origin null dan host eksternal tetap ditolak.
+
+Tahap 2A (harga berdasarkan periode dan transparansi rincian tagihan) selesai pada
+implementasi dan pengujian otomatis. Tarif periode, perhitungan bersama, snapshot
+tagihan dan persetujuan ulang perubahan harga sudah tersedia di web/API/Flutter.
+Pemeriksaan metadata read-only pada sesi pemulihan development menemukan migration
+Tahap 2A sudah tercatat selesai tanpa rollback; tabel `unit_rates` dan kolom
+`reservations.rincian_harga` tersedia. Startup development sudah diperiksa ulang
+setelah laporan route 404. Uji manual fitur harga Tahap 2A di web dan HP fisik
+belum dikonfirmasi. Panduan tersedia di [TAHAP_2A_HARGA.md](TAHAP_2A_HARGA.md).
+
+## Riwayat penyelesaian fondasi
+
+Tahap penguatan fondasi selesai pada kode dan pengujian otomatis lokal terisolasi.
+Pada 3 November 2026, pengguna mengonfirmasi seluruh skenario uji manual yang
+dipandu untuk web admin dan Flutter pada HP Android fisik berhasil.
+Pemeriksaan metadata PostgreSQL secara read-only pada tanggal yang sama menemukan
+migration baseline dan fondasi sudah tercatat selesai pada database aplikasi yang
+ditunjuk konfigurasi lokal, tanpa status rollback. Pemeriksaan ini tidak mengubah
+data dan tidak mencetak credential. Deployment produksi belum diverifikasi.
+Riwayat pekerjaan sempat dijeda pada 29 Oktober dan dilanjutkan sesuai instruksi
+pengguna.
+
+## Kondisi awal
+
+- Branch main, commit awal c697ff3; working tree bersih sebelum pengerjaan pertama.
+- Tidak ditemukan AGENTS.md aktif atau dokumen rencana/progres sebelum tahap ini.
+- Stack dan dependency yang ada digunakan kembali; tidak ada penambahan paket.
+- PostgreSQL lokal dapat dihubungi. Semua tes HTTP memakai database sementara
+  wisma_pp_test_* yang terpisah dari data aplikasi.
+- Baseline HTTP membuktikan login, cek tanggal, pembuatan reservasi dan upload
+  pembayaran manual. Kelemahan bukti publik dan reset tanpa verifikasi terbukti.
+
+## Perubahan
+
+1. Reset password dua tahap dengan challenge/kode sekali pakai, hash HMAC, masa
+   berlaku 10 menit, maksimal lima percobaan, dan tiga permintaan per email per
+   15 menit. Kode baru membatalkan kode lama; reset mencabut JWT lama.
+2. Pengiriman development ke outbox filesystem privat tanpa kode pada API/log.
+   Produksi menolak sink development dengan 503; pengirim produksi belum dibuat.
+3. Bukti baru disimpan di luar public. GET/HEAD hanya untuk admin atau tamu pemilik,
+   dengan private/no-store. Proxy, route publik, image optimizer dan contoh Nginx
+   membatasi akses. Trace deployment juga mengecualikan environment/bukti privat.
+4. Flutter memakai Dio/JWT untuk bytes bukti tanpa cache gambar disk. Data privat
+   mengikuti identitas pengguna; perubahan password mengakhiri sesi mobile.
+5. Slot dikuasai sejak pembuatan pesanan selama 15 menit. Setelah bukti dikirim,
+   Menunggu Konfirmasi memblokir sampai keputusan admin. Selesai berarti disetujui,
+   mengikuti kontrak lama. Hold habis/penolakan melepas slot.
+6. Alokasi, upload dan keputusan admin memakai transaksi READ COMMITTED serta lock
+   unit. Idempotency-Key diserialkan, termasuk untuk payload antarunit; nomor
+   reservasi dilindungi advisory lock. Upload gagal dapat dilanjutkan pada ID sama.
+7. Checkout adalah batas eksklusif; check-in tamu berikutnya di hari itu diizinkan.
+   Parser menolak tanggal kalender invalid. Waktu kedaluwarsa memakai TIMESTAMPTZ;
+   koneksi Prisma menetapkan sesi UTC untuk pembacaan waktu yang konsisten.
+8. Migration baseline/additive dan skrip pemindahan bukti disiapkan. Skrip
+   memverifikasi byte sebelum melepas salinan publik, mendukung retry dan path
+   database lama. .env.example ditambahkan tanpa secret.
+
+## Lokasi utama
+
+- admin_web/lib/password-reset.ts dan api/mobile/auth/{forgot-password,reset-password}
+- admin_web/lib/private-storage.ts dan route bukti-bayar, src/proxy.ts, next.config.ts
+- admin_web/lib/reservation-service.ts, lib/mobile/reservations.ts, lib/prisma.ts
+- admin_web/prisma/migrations/ dan scripts/migrate-private-proofs.mjs
+- tamu_mobile/lib/features/auth/, features/reservasi/, features/riwayat/
+- infra/nginx/wisma-binangkit.conf
+- admin_web/tests/ dan tamu_mobile/test/foundation_test.dart
+
+## Hasil pengujian otomatis — 2 November 2026
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Web ESLint | Lulus; 3 warning img bawaan, 0 error |
+| TypeScript | Lulus pemeriksaan terpisah dan build final |
+| Prisma validate/generate | Lulus |
+| Web production build | Lulus; warning trace awal sudah diperbaiki |
+| npm run test:storage | 1/1 lulus |
+| npm run test:integration | 10/10 lulus |
+| npm run test:production | 4/4 lulus |
+| flutter analyze --no-pub | Bersih, tidak ada issue |
+| flutter test --no-pub | 4/4 lulus |
+| Flutter APK debug final | Berhasil, build/app/outputs/flutter-apk/app-debug.apk |
+| git diff --check | Lulus |
+| Runtime Nginx | Terhalang: executable tidak tersedia; konfigurasi ditinjau |
+
+Tes HTTP membuktikan alur login, reservasi, upload gagal/pemulihan, akses bukti,
+persetujuan/penolakan admin, 20 permintaan alokasi bersamaan, idempotensi antarunit,
+checkout bersebelahan, hold kedaluwarsa, preservation migration, serta reset tanpa
+kode/expired/replay/brute force dan pencabutan token. Mode produksi membuktikan
+bukti baru/lama hanya terbaca pemilik/admin, static PNG dan optimizer tertutup,
+sink development ditolak, serta trace tidak membawa data privat.
+
+Kegagalan yang ditemukan lalu diperbaiki selama verifikasi:
+- Query advisory lock bertipe void tidak dapat dibaca Prisma; hasil di-cast text.
+- Pembacaan waktu adapter pada timezone non-UTC menggeser expiry; sesi koneksi UTC
+  ditambahkan dan tes sengaja memakai fixture timezone Jakarta.
+- Build awal sandbox mengalami EPERM; build dengan akses yang diperlukan berhasil.
+- Build APK awal kehabisan memori pada heap 8 GB; final berhasil dengan heap 2 GB
+  dan dua worker melalui GRADLE_OPTS, tanpa mengubah versi dependency.
+- Helper tes HEAD mencoba membaca JSON kosong; helper sudah diperbaiki.
+
+## Uji manual development — 3 November 2026
+
+Sumber hasil: pengguna menyatakan sudah mencoba seluruh skenario yang dipandu,
+lalu mengonfirmasi semuanya berhasil. Pengujian dilakukan pengguna melalui web
+admin dan aplikasi Flutter pada perangkat SM A075F, Android 16 (API 36).
+Hasil berikut merupakan konfirmasi pengguna, bukan observasi langsung agen atas
+interaksi layar atau pengulangan tes otomatis.
+
+| Skenario | Hasil yang dikonfirmasi pengguna |
+|---|---|
+| Daftar/login tamu dan katalog | Berhasil |
+| Pilih tanggal, jumlah malam, harga, cek ketersediaan dan pembuatan pesanan | Sesuai hasil yang diharapkan; nomor pesanan dan batas pembayaran tampil |
+| Upload bukti pembayaran | Status menjadi Menunggu Konfirmasi |
+| Buka bukti dan setujui pembayaran pada dasbor admin | Berhasil; status menjadi Selesai |
+| Status pesanan pada riwayat mobile | Mengikuti keputusan admin |
+| Reservasi pada unit dan malam yang sudah dikuasai | Tidak tersedia |
+| Check-in pada tanggal checkout tamu sebelumnya | Diperbolehkan |
+| Keluar sebelum upload lalu melanjutkan dari Detail Pesanan | Menggunakan nomor pesanan yang sama |
+| Upload gagal ketika web dihentikan, lalu dicoba ulang setelah web aktif | Dapat dipulihkan pada pesanan yang sama tanpa pesanan tambahan |
+| Penolakan pembayaran oleh admin | Status Batal dan slot dilepas |
+| Pesanan tanpa bukti melewati batas pembayaran 15 menit | Tidak lagi memblokir tanggal |
+| URL bukti dibuka melalui incognito tanpa login | Akses ditolak |
+| Reset password dengan kode salah, kemudian kode benar dari outbox development | Kode salah ditolak; reset dengan kode benar berhasil; password lama ditolak |
+
+Konfirmasi ini tidak memperluas cakupan menjadi uji Nginx produksi, pengiriman
+kode nyata, atau paket rilis. Uji akses bukti antartamu, permintaan bersamaan,
+idempotensi API, serta token kedaluwarsa/terpakai tetap didukung hasil pengujian
+otomatis yang dicatat di atas.
+
+Verifikasi metadata database oleh agen setelah konfirmasi pengguna:
+
+- `20261028000000_baseline`: selesai, tidak di-rollback.
+- `20261028010000_foundation`: selesai, tidak di-rollback.
+- Tabel `password_resets` dan kolom `reservations.batas_pembayaran` ditemukan.
+
+## Tahap 2A — harga periode dan rincian tagihan
+
+Persiapan menggunakan kondisi working tree yang sudah berisi perubahan fondasi;
+perubahan tersebut dipertahankan. Tidak ditemukan AGENTS.md/AGENTS.override.md
+aktif atau rencana pengembangan lain selain dokumentasi progres dan fondasi.
+Tidak ada dependency baru, reset database, commit atau deploy produksi pada tahap
+ini. Skenario HTTP berjalan pada PostgreSQL sementara, terpisah dari data aplikasi.
+
+Perubahan utama:
+
+1. Manajemen Unit → Tarif Periode menyediakan tambah/edit/hapus aturan per unit,
+   periode awal/akhir inklusif, nominal, prioritas dan status aktif. Prioritas
+   lebih besar menang; aturan aktif dengan prioritas sama yang bertumpuk ditolak,
+   termasuk saat aktivasi draft dan penyimpanan bersamaan. Weekend biasa tetap
+   memakai tarif dasar tanpa aturan khusus.
+2. `lib/pricing.ts` menghitung setiap malam checkout-eksklusif dari satu query
+   aturan periode. Layanan yang sama digunakan simulasi pemilik dan API mobile.
+   Aturan tanggal dipusatkan di `lib/reservation-dates.ts`; maksimal 366 malam dan
+   total dibatasi INTEGER PostgreSQL.
+3. Pembuatan reservasi memeriksa ulang slot dan harga di dalam lock unit yang sama
+   dengan alokasi fondasi. Penawaran diikat pada unit/tanggal/tarif memakai HMAC.
+   Perubahan tarif menghasilkan 409 dengan rincian baru dan memerlukan persetujuan
+   eksplisit tamu; nominal/rincian yang dikirim klien diabaikan. Perubahan harga
+   per malam terdeteksi juga ketika total tetap sama.
+4. Reservasi baru menyimpan snapshot JSONB tanggal, tarif, subtotal per malam,
+   jumlah malam, subtotal dan total. Edit/hapus tarif sesudah pemesanan serta
+   retry idempoten tidak menghitung ulang tagihan tersimpan. Reservasi lama
+   mempertahankan total asli dan rincian NULL tanpa backfill fiktif.
+5. Flutter menampilkan rincian sebelum persetujuan, saat pembayaran, di Detail
+   Pesanan dan panel Riwayat. Perubahan harga membutuhkan persetujuan kedua,
+   tanpa retry pembuatan otomatis. Label katalog menandai tarif dasar; Detail
+   Pesanan tidak memakai harga unit terkini sebagai harga historis.
+6. Web menampilkan rincian tersimpan di verifikasi pembayaran dan event kalender.
+   Pengaturan tarif dan perubahan tarif dasar menggunakan lock unit yang juga
+   dipakai reservasi. Hold 15 menit, pemulihan upload, idempotensi dan perlindungan
+   bukti privat dipertahankan.
+7. Build/server pengujian dipisahkan ke `.next-pp-test` karena server development
+   pengguna masih aktif. `npm run build:test` membangun mode produksi yang sama
+   pada direktori tersebut; build aplikasi biasa tetap `npm run build`.
+
+Migration baru: `20261103000000_period_pricing/migration.sql` menambah tabel
+`unit_rates` (beserta validasi rentang/nominal/prioritas dan indeks) serta kolom
+JSONB nullable `reservations.rincian_harga`. Migration ini diuji pada database
+sementara, termasuk preservasi total lama dan rincian NULL. Pemeriksaan metadata
+database aplikasi lokal pada penyelesaian implementasi awal masih menemukan
+tabel/kolom Tahap 2A belum ada. Pada sesi pemulihan development berikutnya,
+migration sudah tercatat selesai dan tabel/kolom tersebut tersedia. Agen tidak
+menerapkan migration ke database aplikasi pengguna.
+
+Hasil verifikasi Tahap 2A:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Prisma validate/generate | Lulus |
+| ESLint | Lulus; 0 error, 3 warning img bawaan |
+| TypeScript | Lulus pemeriksaan terpisah dan build produksi |
+| npm run test:pricing | 17/17 lulus: tarif normal/khusus/campuran, prioritas, konflik, tanggal invalid, perubahan harga, nominal manipulasi, snapshot historis, migration dan efisiensi query |
+| npm run test:integration | 10/10 lulus; termasuk 20 permintaan bersamaan, idempotensi, upload gagal, checkout, reset dan bukti privat |
+| npm run test:storage | 1/1 lulus |
+| npm run build:test | Build produksi berhasil pada direktori pengujian terpisah |
+| npm run test:production | 5/5 lulus; mencakup tarif periode/persetujuan ulang serta otorisasi/static/trace bukti privat |
+| flutter analyze --no-pub | Bersih, tidak ada issue |
+| flutter test --no-pub | 10/10 lulus; termasuk rincian/legacy dan widget persetujuan ulang dengan idempotency key yang sama |
+| APK debug Android | Berhasil; `build/app/outputs/flutter-apk/app-debug.apk`, API `http://127.0.0.1:3000/api` untuk USB reverse |
+| git diff --check | Lulus dengan konfigurasi line ending Git proyek |
+| UI web/HP fisik Tahap 2A | Belum dijalankan langsung oleh agen atau dikonfirmasi pengguna |
+
+Kendala selama pemeriksaan: validasi Prisma awal memerlukan akses engine; sandbox
+menolak spawn proses tes serta akses cache SDK. Pemeriksaan diulang dengan izin
+yang diperlukan. Startup tes pertama juga bertabrakan dengan direktori Next.js
+development pengguna; pemisahan direktori uji menyelesaikannya. Seluruh suite di
+atas kemudian lulus. Warning toolchain Gradle/AGP/Kotlin tetap pekerjaan terpisah.
+
+Panduan migration, kontrak API, kebijakan prioritas dan skenario uji manual web/
+Android tersedia di [TAHAP_2A_HARGA.md](TAHAP_2A_HARGA.md). Pembaruan API dan APK
+harus terkoordinasi karena pemesanan baru memerlukan token persetujuan penawaran.
+
+## Pemulihan route development — 4 November 2026
+
+Pengguna melaporkan `/login`, `/api/auth/session`, dan API mobile mengembalikan
+HTML 404 ketika menjalankan `npm run dev` (Turbopack). Auth.js kemudian gagal
+membaca HTML tersebut sebagai JSON. Gejala 404 berhasil direproduksi pada sesi
+development yang ada; berkas route tetap tersedia.
+
+Diagnosis pada direktori build baru menunjukkan baik Turbopack maupun Webpack
+melayani route dengan benar. Pemeriksaan ulang sesi utama kemudian menemukan
+`/login` 200, session/CSRF 200 JSON, katalog 200 JSON, dan `/api/mobile/auth/me`
+401 JSON ketika tanpa token. State/cache sesi lama diduga terkait; penyebab
+internal Turbopack belum diisolasi secara pasti.
+
+Untuk konsistensi dengan konfigurasi development yang dipakai regresi fondasi,
+`dev` dan `dev:lan` kini memakai `--webpack`. Build produksi tetap mengikuti
+konfigurasi sebelumnya. Tes baru `npm run test:dev` membaca argumen script `dev`
+sebenarnya dan menguji dua boot berurutan dengan cache yang sama, memakai database
+sementara. Tes memeriksa halaman login, session/CSRF, penolakan tamu tanpa token,
+login tamu dan dasbor admin. Hasil: 2/2 lulus. ESLint lulus dengan tiga warning
+gambar bawaan; TypeScript dan `next typegen` lulus.
+
+Cache diagnosis buatan agen dipindahkan ke `.tmp` dan referensi tipe sementara
+dibersihkan dari tsconfig. Tidak ada perubahan alur autentikasi, nilai rahasia,
+reset database, atau penghentian server pengguna. Pengguna perlu me-restart proses
+`npm run dev` yang lama agar argumen Webpack berlaku, lalu memuat ulang browser.
+
+## Perbaikan submit login admin — 24 November 2026
+
+Pengguna mengonfirmasi login berhasil di Chrome normal/incognito dan Edge
+InPrivate, tetapi Edge biasa tetap di halaman login. Log menunjukkan submit GET
+ke `/login` dengan field kredensial pada query. Nilai kredensial tidak disalin ke
+dokumentasi ini. Ini membuktikan alur submit tersebut melewati handler login
+JavaScript. Pemicu spesifik pada profil Edge (JavaScript/hydration/ekstensi atau
+submit native lainnya) belum diisolasi secara langsung.
+
+Form sebelumnya hanya memiliki onSubmit React tanpa action/method bawaan. Jika
+handler tidak mencegat submit, browser memakai GET. Perbaikan yang diterapkan:
+
+- Halaman login menjadi Server Component yang membaca parameter aman dan
+  merender form sejak HTML awal. Tampilan/interaksi tetap di `login-view.tsx`.
+- Form memiliki Server Action `loginAdmin` sebagai fallback POST sehingga submit
+  native tanpa JavaScript tetap menjalankan provider Credentials dan bcrypt.
+- Alur JavaScript tetap memakai Auth.js; exception ditangkap, sesi diperiksa,
+  kemudian navigasi dokumen baru membaca cookie terbaru.
+- Endpoint GET `/login/complete` memeriksa cookie setelah native POST. Cookie
+  yang tidak dikirim menghasilkan pesan yang terlihat. Location redirect relatif
+  mempertahankan hostname browser, termasuk perbedaan localhost dan IP.
+- Callback dibatasi ke halaman admin lokal, mencegah redirect eksternal atau loop
+  kembali ke login. Role admin dan validasi password tetap diperiksa backend.
+- Query login lama yang mengandung field kredensial dialihkan ke URL bersih;
+  halaman login memakai Referrer-Policy strict-origin setelah koreksi LAN di bawah.
+  Redirect pembersihan URL lama tetap no-referrer. Log/history yang sudah
+  terlanjur menerima URL lama tidak dihapus otomatis. Password yang sempat masuk
+  URL/log perlu diganti pengguna setelah berhasil masuk.
+
+File utama: `lib/admin-login.ts`, `auth.ts`, `src/app/login/{page,login-view}.tsx`,
+`src/app/login/actions.ts`, `src/app/login/complete/route.ts`, `src/proxy.ts` dan
+`next.config.ts`. Tidak ada perubahan skema atau migration baru pada perbaikan ini.
+
+| Pemeriksaan sesi perbaikan login | Hasil |
+|---|---|
+| npm run test:login | 8/8 lulus: SSR POST, login native, password salah, nonadmin, cookie hilang, callback, origin lain dan URL lama |
+| npm run test:dev | 2/2 lulus |
+| npm run test:integration | 10/10 lulus, termasuk konkurensi/idempotensi dan bukti privat |
+| npm run build:test | Lulus; form login tersedia pada HTML produksi |
+| npm run test:production | 13/13 lulus: delapan kasus login dan lima regresi produksi sebelumnya |
+| TypeScript | Lulus; pemeriksaan akhir dijalankan setelah server tes selesai agar file tipe generated tidak berubah saat dibaca |
+| ESLint | 0 error; tiga warning img bawaan |
+| Probe awal server development utama | GET login 200, HTML form memakai POST; policy awal no-referrer kemudian dikoreksi, lihat bagian LAN |
+| Edge profil pengguna setelah koreksi lanjutan | Berhasil berdasarkan konfirmasi pengguna pada 24 November 2026 |
+
+Tes memakai database sementara. Tidak ada reset password atau modifikasi akun
+admin aplikasi oleh agen. Pengguna perlu me-restart web, membuka URL login bersih
+pada tab baru Edge, lalu mencoba lagi. POST native menggunakan `/login`; alur
+JavaScript memakai `/api/auth/callback/credentials`. Kredensial tidak boleh masuk
+query URL. Pengujian ulang profil Edge tidak memerlukan penghapusan cookie lagi.
+
+## Koreksi Origin null dan akses LAN — 24 November 2026
+
+Pengguna kemudian melaporkan dua error melalui alamat LAN: resource dev/HMR
+diblokir untuk hostname IP, serta POST native ditolak karena Origin null tidak
+cocok dengan forwarded host. Pemeriksaan menemukan header no-referrer dari patch
+awal sebagai penyebab Origin null pada submit form native. Tes HTTP sebelumnya
+mengirim Origin secara eksplisit, sehingga tidak menangkap perilaku browser ini.
+Kesalahan kebijakan pada patch awal diperbaiki tanpa mengizinkan origin kosong.
+
+- Header dokumen login kini strict-origin: path/query tetap tidak dibagikan lewat
+  Referer, dan POST pada origin yang sama mempertahankan Origin yang nyata.
+- `allowedDevOrigins` berisi alamat IPv4 privat yang terpasang pada antarmuka
+  jaringan mesin server. Daftar dihitung ulang saat Next.js mulai, tanpa wildcard
+  jaringan atau penambahan origin null. Opsi ini hanya mengatur resource dev;
+  pemeriksaan origin Server Actions tetap aktif.
+- Tes penolakan Server Action kini mencakup Origin null dan origin eksternal.
+- `tests/edge-login.test.mjs` menjalankan Microsoft Edge headless yang terpasang,
+  melalui DevTools Protocol bawaan Node tanpa dependency baru. Profil browser,
+  akun, dan PostgreSQL menggunakan fixture sementara, bukan profil/akun pengguna.
+  JavaScript dinonaktifkan untuk benar-benar menguji submit HTML native; Origin
+  yang dikirim browser dipantau tanpa mencetak payload/password.
+
+Hasil setelah koreksi:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Edge nyata tanpa JavaScript melalui IP LAN | Lulus; POST membawa origin LAN dan mencapai dasbor dengan sesi yang benar |
+| Edge nyata dengan JavaScript melalui IP LAN | Lulus; autentikasi mencapai halaman unit dan resource dev tidak diblokir |
+| Allowlist resource dev | Lulus; host LAN mesin sendiri diterima, host eksternal ditolak |
+| npm run test:edge | 3/3 lulus, tidak ada skip pada mesin ini |
+| npm run test:login | 8/8 lulus, termasuk penolakan Origin null |
+| npm run build:test | Lulus |
+| npm run test:production | 13/13 lulus |
+| TypeScript dan ESLint | Lulus; tiga warning gambar bawaan |
+
+Tes browser membutuhkan instalasi Microsoft Edge; akan ditandai skip jika tidak
+tersedia. Server fixture browser menggunakan port 3108 dan bind LAN, sehingga
+suite HTTP dijalankan berurutan. Pengguna perlu restart web lalu membuka tab baru
+dengan URL login bersih agar header dokumen lama tidak dipakai lagi. Profil Edge
+biasa pengguna setelah koreksi sudah dikonfirmasi berhasil pada 24 November 2026.
+
+## Keterbatasan dan langkah berikutnya
+
+- Migration baseline, fondasi dan harga Tahap 2A lokal sudah tercatat selesai.
+  Lanjutkan uji manual fitur harga web/Android menggunakan versi aplikasi terbaru.
+  Untuk rollout ke lingkungan
+  lain, ikuti FONDASI_PP.md untuk backup, verifikasi baseline, migrate
+  resolve/deploy sesuai kondisi target, generate client, pemindahan bukti, dan
+  deployment terkoordinasi web/Flutter. Pemindahan setiap berkas bukti lama belum
+  diaudit ulang secara independen pada sesi konfirmasi ini.
+- Konfigurasi Nginx harus diuji pada server deployment yang sebenarnya.
+- Pengiriman kode nyata produksi belum tersedia; jangan mengaktifkan sink
+  development di produksi.
+- APK yang dibangun adalah debug. Signing rilis masih bawaan. Toolchain Flutter
+  memberi warning kompatibilitas Gradle/AGP/Kotlin untuk pembaruan mendatang.
+- Tes membersihkan database/proses buatannya pada penutupan normal. Jika turn
+  dihentikan paksa, periksa port 3107/3108 dan artefak/database uji tertinggal tanpa
+  menghapus data lain.
+- Midtrans, RabbitMQ, refund, promo dan fitur lanjutan tetap di luar tahap ini.

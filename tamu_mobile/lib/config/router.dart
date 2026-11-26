@@ -11,6 +11,7 @@ import '../features/katalog/presentation/detail_unit_page.dart';
 import '../features/katalog/presentation/katalog_page.dart';
 import '../features/pengaturan/presentation/pengaturan_page.dart';
 import '../features/reservasi/presentation/reservasi_page.dart';
+import '../features/reservasi/presentation/active_reservations_panel.dart';
 import '../features/riwayat/presentation/detail_riwayat_page.dart';
 import '../features/riwayat/presentation/riwayat_page.dart';
 import 'theme.dart';
@@ -63,7 +64,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/', builder: (context, state) => const KatalogPage()),
           GoRoute(
             path: '/riwayat',
-            builder: (context, state) => const RiwayatPage(),
+            builder: (context, state) => RiwayatPage(
+              onlyActive: state.uri.queryParameters['filter'] == 'aktif',
+            ),
           ),
           GoRoute(
             path: '/riwayat/:idReservasi',
@@ -169,8 +172,8 @@ class _MainShell extends StatelessWidget {
                 label: 'Katalog',
               ),
               NavigationDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long, color: AppColors.navy),
+                icon: HistoryPaymentIcon(),
+                selectedIcon: HistoryPaymentIcon(selected: true),
                 label: 'Riwayat',
               ),
               NavigationDestination(

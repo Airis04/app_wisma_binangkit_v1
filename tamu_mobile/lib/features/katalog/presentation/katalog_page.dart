@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,34 +6,15 @@ import 'package:go_router/go_router.dart';
 import '../../../config/theme.dart';
 import '../../../shared/utils/format.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../reservasi/data/reservation_repository.dart';
+import '../../reservasi/presentation/active_reservations_panel.dart';
 import '../data/unit_repository.dart';
 
-class KatalogPage extends ConsumerStatefulWidget {
+class KatalogPage extends ConsumerWidget {
   const KatalogPage({super.key});
 
   @override
-  ConsumerState<KatalogPage> createState() => _KatalogPageState();
-}
-
-class _KatalogPageState extends ConsumerState<KatalogPage> {
-  Timer? _refreshTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      ref.invalidate(unitListProvider);
-    });
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final units = ref.watch(unitListProvider);
     final user = ref.watch(authControllerProvider).user;
 
@@ -50,43 +29,69 @@ class _KatalogPageState extends ConsumerState<KatalogPage> {
           ),
         ],
       ),
-      body: units.when(
-        data: (data) {
-          if (data.isEmpty) {
-            return const _EmptyState();
-          }
-
-          return RefreshIndicator(
-            onRefresh: () => ref.refresh(unitListProvider.future),
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return _KatalogHeader(
-                    nama: user?.namaLengkap ?? 'Tamu',
-                    units: data,
-                  );
-                }
-
-                final unit = data[index - 1];
-                return _UnitCard(
-                  unit: unit,
-                  onOpen: () {
-                    ref.invalidate(unitDetailProvider(unit.idUnit));
-                    context.push('/unit/${unit.idUnit}');
-                  },
-                );
-              },
-              separatorBuilder: (_, __) => const SizedBox(height: 14),
-              itemCount: data.length + 1,
-            ),
-          );
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await Future.wait([
+            ref.refresh(unitListProvider.future),
+            ref.refresh(myReservationsProvider.future),
+          ]);
         },
-        error: (error, _) => _ErrorState(
-          message: 'Gagal memuat katalog unit.',
-          onRetry: () => ref.invalidate(unitListProvider),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: _KatalogHeader(
+                  nama: user?.namaLengkap ?? 'Tamu',
+                  units: units.valueOrNull,
+                ),
+              ),
+            ),
+            const SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(child: CatalogReservationReminder()),
+            ),
+            ...units.when<List<Widget>>(
+              skipError: units.hasValue,
+              data: (data) => data.isEmpty
+                  ? [const SliverFillRemaining(child: _EmptyState())]
+                  : [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 104),
+                        sliver: SliverList.separated(
+                          itemCount: data.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 14),
+                          itemBuilder: (context, index) {
+                            final unit = data[index];
+                            return _UnitCard(
+                              unit: unit,
+                              onOpen: () {
+                                ref.invalidate(unitDetailProvider(unit.idUnit));
+                                context.push('/unit/${unit.idUnit}');
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+              error: (error, _) => [
+                SliverFillRemaining(
+                  child: _ErrorState(
+                    message: 'Gagal memuat katalog unit.',
+                    onRetry: () => ref.invalidate(unitListProvider),
+                  ),
+                ),
+              ],
+              loading: () => [
+                const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
+            ),
+          ],
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
       ),
     );
   }
@@ -96,14 +101,14 @@ class _KatalogHeader extends StatelessWidget {
   const _KatalogHeader({required this.nama, required this.units});
 
   final String nama;
-  final List<UnitHomestay> units;
+  final List<UnitHomestay>? units;
 
   @override
   Widget build(BuildContext context) {
-    final tersedia = units
+    final tersedia = (units ?? <UnitHomestay>[])
         .where((unit) => unit.statusUnit == 'Tersedia')
         .length;
-    final perawatan = units
+    final perawatan = (units ?? <UnitHomestay>[])
         .where((unit) => unit.statusUnit == 'Perawatan')
         .length;
 
@@ -144,26 +149,28 @@ class _KatalogHeader extends StatelessWidget {
                     height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _HeaderPill(
-                      icon: Icons.home_work_outlined,
-                      label: '${units.length} unit',
-                    ),
-                    _HeaderPill(
-                      icon: Icons.check_circle_outline,
-                      label: '$tersedia tersedia',
-                    ),
-                    if (perawatan > 0)
+                if (units != null) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       _HeaderPill(
-                        icon: Icons.build_circle_outlined,
-                        label: '$perawatan perawatan',
+                        icon: Icons.home_work_outlined,
+                        label: '${units!.length} unit',
                       ),
-                  ],
-                ),
+                      _HeaderPill(
+                        icon: Icons.check_circle_outline,
+                        label: '$tersedia tersedia',
+                      ),
+                      if (perawatan > 0)
+                        _HeaderPill(
+                          icon: Icons.build_circle_outlined,
+                          label: '$perawatan perawatan',
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -203,12 +210,14 @@ class _HeaderPill extends StatelessWidget {
         children: [
           Icon(icon, size: 15, color: AppColors.card),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.card,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: AppColors.card,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -365,7 +374,7 @@ class _UnitCard extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${formatRupiah(unit.hargaPerMalam)} / malam',
+                          'Dasar ${formatRupiah(unit.hargaPerMalam)} / malam',
                           style: const TextStyle(
                             color: AppColors.navy,
                             fontSize: 16,
@@ -373,12 +382,15 @@ class _UnitCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Text(
-                        'Lihat detail',
-                        style: TextStyle(
-                          color: AppColors.grayMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                      const Flexible(
+                        child: Text(
+                          'Lihat detail',
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: AppColors.grayMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],

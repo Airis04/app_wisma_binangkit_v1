@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,50 +7,30 @@ import '../../../config/theme.dart';
 import '../../../shared/utils/format.dart';
 import '../data/unit_repository.dart';
 
-class DetailUnitPage extends ConsumerStatefulWidget {
+class DetailUnitPage extends ConsumerWidget {
   const DetailUnitPage({required this.idUnit, super.key});
 
   final String idUnit;
 
   @override
-  ConsumerState<DetailUnitPage> createState() => _DetailUnitPageState();
-}
-
-class _DetailUnitPageState extends ConsumerState<DetailUnitPage> {
-  Timer? _refreshTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      ref.invalidate(unitDetailProvider(widget.idUnit));
-    });
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final unit = ref.watch(unitDetailProvider(widget.idUnit));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unit = ref.watch(unitDetailProvider(idUnit));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Unit')),
       body: unit.when(
+        skipError: unit.hasValue,
         data: (data) => RefreshIndicator(
-          onRefresh: () =>
-              ref.refresh(unitDetailProvider(widget.idUnit).future),
+          onRefresh: () => ref.refresh(unitDetailProvider(idUnit).future),
           child: _DetailContent(unit: data),
         ),
         error: (error, _) => _ErrorState(
-          onRetry: () => ref.invalidate(unitDetailProvider(widget.idUnit)),
+          onRetry: () => ref.invalidate(unitDetailProvider(idUnit)),
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
       ),
       bottomNavigationBar: unit.maybeWhen(
+        skipError: unit.hasValue,
         data: (data) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -85,7 +63,7 @@ class _DetailUnitPageState extends ConsumerState<DetailUnitPage> {
                           ),
                         ),
                         Text(
-                          '${formatRupiah(data.hargaPerMalam)} / malam',
+                          'Dasar ${formatRupiah(data.hargaPerMalam)} / malam',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -242,7 +220,7 @@ class _DetailContent extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                '${formatRupiah(unit.hargaPerMalam)} / malam',
+                'Tarif dasar ${formatRupiah(unit.hargaPerMalam)} / malam',
                 style: const TextStyle(
                   color: AppColors.navy,
                   fontSize: 20,

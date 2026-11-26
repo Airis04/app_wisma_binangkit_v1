@@ -2,13 +2,17 @@ import Link from "next/link";
 import { Plus, Building2, CheckCircle2, Wrench, BedDouble } from "lucide-react";
 
 import prisma from "@/lib/prisma";
+import { activeReservationWhere } from "@/lib/reservation-service";
+import { getMobileStatusUnit } from "@/lib/mobile/units";
 import { Button } from "@/components/ui/button";
 import UnitCard from "./_components/unit-card";
 
 export default async function UnitListPage() {
-  const units = await prisma.unit.findMany({
+  const rows = await prisma.unit.findMany({
     orderBy: { id_unit: "asc" },
+    include: { reservations: { where: activeReservationWhere() } },
   });
+  const units = rows.map((unit) => ({ ...unit, status_unit: getMobileStatusUnit({ ...unit, fotos: [] }, { hitungStatusHariIni: true }) }));
 
   const totalUnit = units.length;
   const totalTersedia = units.filter(

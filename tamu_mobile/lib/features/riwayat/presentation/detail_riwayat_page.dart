@@ -1,12 +1,15 @@
-import 'dart:async';
-
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/theme.dart';
 import '../../../shared/utils/format.dart';
+import '../../../shared/api/api_exception.dart';
+import '../../../shared/widgets/price_breakdown_card.dart';
 import '../../reservasi/data/reservation_repository.dart';
+import '../../reservasi/data/reservation_inbox.dart';
+import '../../reservasi/presentation/payment_instructions.dart';
 
 class DetailRiwayatPage extends ConsumerStatefulWidget {
   const DetailRiwayatPage({required this.idReservasi, super.key});
@@ -18,21 +21,35 @@ class DetailRiwayatPage extends ConsumerStatefulWidget {
 }
 
 class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
-  Timer? _refreshTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+  bool _uploading = false;
+  Future<void> _resumeUpload() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (file == null || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      await ref
+          .read(reservationRepositoryProvider)
+          .uploadBuktiBayar(
+            idReservasi: widget.idReservasi,
+            filePath: file.path,
+          );
       ref.invalidate(reservationDetailProvider(widget.idReservasi));
       ref.invalidate(myReservationsProvider);
-    });
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    super.dispose();
+      ref.invalidate(proofImageProvider(widget.idReservasi));
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is DioException && error.error is ApiException
+          ? (error.error as ApiException).message
+          : 'Upload gagal. Anda dapat mencoba lagi pada pesanan ini.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
@@ -40,6 +57,7 @@ class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
     final reservation = ref.watch(
       reservationDetailProvider(widget.idReservasi),
     );
+    final now = ref.watch(reservationMomentProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -54,6 +72,7 @@ class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
         ],
       ),
       body: reservation.when(
+        skipError: reservation.hasValue,
         data: (data) => RefreshIndicator(
           onRefresh: () =>
               ref.refresh(reservationDetailProvider(widget.idReservasi).future),
@@ -65,25 +84,63 @@ class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
       ),
+      bottomNavigationBar: reservation.maybeWhen(
+        skipError: reservation.hasValue,
+        data: (data) => canContinuePayment(data, now)
+            ? SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ElevatedButton(
+                    onPressed: _uploading ? null : _resumeUpload,
+                    child: Text(
+                      _uploading ? 'Mengirim...' : 'Unggah bukti pembayaran',
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        orElse: () => null,
+      ),
     );
   }
 }
 
-class _DetailContent extends StatelessWidget {
+class _DetailContent extends ConsumerWidget {
   const _DetailContent({required this.reservation});
 
   final ReservationMobile reservation;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canPay = canContinuePayment(
+      reservation,
+      ref.watch(reservationMomentProvider),
+    );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
+        if (canPay)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Kirim bukti sebelum ${formatTenggatPembayaran(reservation.batasPembayaran!)}.',
+            ),
+          ),
         _StatusCard(reservation: reservation),
         const SizedBox(height: 14),
         _UnitCard(reservation: reservation),
         const SizedBox(height: 14),
         _PaymentCard(reservation: reservation),
+        const SizedBox(height: 14),
+        if (canPay) ...[
+          const PaymentInstructions(),
+          const SizedBox(height: 14),
+        ],
+        PriceBreakdownCard(
+          price: reservation.rincianHarga,
+          totalTagihan: reservation.totalTagihan,
+          showTotals: false,
+        ),
         const SizedBox(height: 14),
         _ProofCard(reservation: reservation),
       ],
@@ -149,9 +206,10 @@ class _StatusCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                _StatusBadge(status: reservation.statusPesanan),
               ],
             ),
+            const SizedBox(height: 8),
+            _StatusBadge(status: reservation.statusPesanan),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(12),
@@ -191,8 +249,6 @@ class _UnitCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hargaPerMalam = reservation.hargaPerMalam;
-
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -231,14 +287,6 @@ class _UnitCard extends StatelessWidget {
                 label: 'Kapasitas',
                 value: '${reservation.kapasitasUnit} orang',
                 icon: Icons.groups_outlined,
-              ),
-            ],
-            if (hargaPerMalam != null) ...[
-              const SizedBox(height: 8),
-              _InfoRow(
-                label: 'Harga',
-                value: '${formatRupiah(hargaPerMalam)} / malam',
-                icon: Icons.sell_outlined,
               ),
             ],
           ],
@@ -299,6 +347,14 @@ class _PaymentCard extends StatelessWidget {
                     value: '${reservation.jumlahMalam} malam',
                     icon: Icons.nights_stay_outlined,
                   ),
+                  if (reservation.rincianHarga case final price?) ...[
+                    const SizedBox(height: 8),
+                    _InfoRow(
+                      label: 'Subtotal',
+                      value: formatRupiah(price.subtotal),
+                      icon: Icons.receipt_long_outlined,
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   _InfoRow(
                     label: 'Tagihan',
@@ -316,13 +372,13 @@ class _PaymentCard extends StatelessWidget {
   }
 }
 
-class _ProofCard extends StatelessWidget {
+class _ProofCard extends ConsumerWidget {
   const _ProofCard({required this.reservation});
 
   final ReservationMobile reservation;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final proofUrl = reservation.buktiBayarUrl;
 
     return Card(
@@ -373,23 +429,24 @@ class _ProofCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: AspectRatio(
                   aspectRatio: 4 / 3,
-                  child: CachedNetworkImage(
-                    imageUrl: proofUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    errorWidget: (context, url, error) => const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(
-                        child: Text(
-                          'Gagal memuat bukti pembayaran.',
-                          style: TextStyle(color: AppColors.grayMuted),
+                  child: ref
+                      .watch(proofImageProvider(reservation.idReservasi))
+                      .when(
+                        data: (bytes) => Image.memory(bytes, fit: BoxFit.cover),
+                        loading: () => const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                        error: (error, stack) => const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              'Gagal memuat bukti pembayaran.',
+                              style: TextStyle(color: AppColors.grayMuted),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
                 ),
               ),
           ],
@@ -409,8 +466,7 @@ class _StatusMessage extends StatelessWidget {
     final message = switch (status) {
       'Menunggu Pembayaran' =>
         'Pesanan dibuat, tetapi bukti pembayaran belum dikirim.',
-      'Menunggu Konfirmasi' =>
-        'Bukti pembayaran sudah dikirim dan sedang menunggu verifikasi pemilik.',
+      'Menunggu Konfirmasi' => 'Bukti sedang diperiksa',
       'Selesai' => 'Pesanan sudah disetujui oleh pemilik.',
       'Batal' => 'Pesanan dibatalkan atau pembayaran ditolak.',
       _ => 'Status pesanan sedang diproses.',

@@ -1,44 +1,26 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../config/theme.dart';
 import '../../../shared/utils/format.dart';
+import '../../../shared/widgets/price_breakdown_card.dart';
 import '../../reservasi/data/reservation_repository.dart';
+import '../../reservasi/data/reservation_inbox.dart';
+import '../../reservasi/presentation/active_reservations_panel.dart';
 
-class RiwayatPage extends ConsumerStatefulWidget {
-  const RiwayatPage({super.key});
-
-  @override
-  ConsumerState<RiwayatPage> createState() => _RiwayatPageState();
-}
-
-class _RiwayatPageState extends ConsumerState<RiwayatPage> {
-  Timer? _refreshTimer;
+class RiwayatPage extends ConsumerWidget {
+  const RiwayatPage({this.onlyActive = false, super.key});
+  final bool onlyActive;
 
   @override
-  void initState() {
-    super.initState();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      ref.invalidate(myReservationsProvider);
-    });
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reservations = ref.watch(myReservationsProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reservations = ref.watch(reservationFeedProvider);
+    final now = ref.watch(reservationMomentProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Riwayat Pesanan'),
+        title: Text(onlyActive ? 'Pesanan aktif' : 'Riwayat Pesanan'),
         actions: [
           IconButton(
             tooltip: 'Muat ulang',
@@ -48,9 +30,15 @@ class _RiwayatPageState extends ConsumerState<RiwayatPage> {
         ],
       ),
       body: reservations.when(
-        data: (data) {
+        skipError: reservations.hasValue,
+        data: (all) {
+          final data = onlyActive
+              ? all
+                    .where((order) => requiresReservationAction(order, now))
+                    .toList()
+              : all;
           if (data.isEmpty) {
-            return const _EmptyState();
+            return _EmptyState(onlyActive: onlyActive);
           }
 
           return RefreshIndicator(
@@ -59,18 +47,28 @@ class _RiwayatPageState extends ConsumerState<RiwayatPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
               itemBuilder: (context, index) {
                 if (index == 0) {
-                  return _HistoryHeader(reservations: data);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (onlyActive)
+                        TextButton(
+                          onPressed: () => context.go('/riwayat'),
+                          child: const Text('Lihat semua riwayat'),
+                        ),
+                      _HistoryHeader(reservations: data),
+                      if (reservations.hasError)
+                        const Text(
+                          'Status belum dapat diperbarui. Tarik ke bawah untuk mencoba lagi.',
+                        ),
+                    ],
+                  );
                 }
 
                 final reservation = data[index - 1];
                 return _ReservationCard(
                   reservation: reservation,
-                  onOpen: () {
-                    ref.invalidate(
-                      reservationDetailProvider(reservation.idReservasi),
-                    );
-                    context.push('/riwayat/${reservation.idReservasi}');
-                  },
+                  onOpen: () =>
+                      openReservation(context, ref, reservation.idReservasi),
                 );
               },
               separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -88,19 +86,16 @@ class _RiwayatPageState extends ConsumerState<RiwayatPage> {
   }
 }
 
-class _HistoryHeader extends StatelessWidget {
+class _HistoryHeader extends ConsumerWidget {
   const _HistoryHeader({required this.reservations});
 
   final List<ReservationMobile> reservations;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(reservationMomentProvider);
     final menunggu = reservations
-        .where(
-          (item) =>
-              item.statusPesanan == 'Menunggu Pembayaran' ||
-              item.statusPesanan == 'Menunggu Konfirmasi',
-        )
+        .where((item) => requiresReservationAction(item, now))
         .length;
     final selesai = reservations
         .where((item) => item.statusPesanan == 'Selesai')
@@ -197,14 +192,16 @@ class _HeaderPill extends StatelessWidget {
   }
 }
 
-class _ReservationCard extends StatelessWidget {
+class _ReservationCard extends ConsumerWidget {
   const _ReservationCard({required this.reservation, required this.onOpen});
 
   final ReservationMobile reservation;
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(reservationMomentProvider);
+    final canPay = canContinuePayment(reservation, now);
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -231,9 +228,10 @@ class _ReservationCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _StatusBadge(status: reservation.statusPesanan),
                 ],
               ),
+              const SizedBox(height: 6),
+              _StatusBadge(status: reservation.statusPesanan),
               if (reservation.kategoriUnit != null) ...[
                 const SizedBox(height: 4),
                 Row(
@@ -244,9 +242,11 @@ class _ReservationCard extends StatelessWidget {
                       size: 16,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      reservation.kategoriUnit!,
-                      style: const TextStyle(color: AppColors.grayMuted),
+                    Flexible(
+                      child: Text(
+                        reservation.kategoriUnit!,
+                        style: const TextStyle(color: AppColors.grayMuted),
+                      ),
                     ),
                   ],
                 ),
@@ -280,11 +280,20 @@ class _ReservationCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
+              PriceBreakdownCard(
+                price: reservation.rincianHarga,
+                totalTagihan: reservation.totalTagihan,
+                showTotals: false,
+                embedded: true,
+              ),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      _statusHint(reservation.statusPesanan),
+                      reservation.statusPesanan == 'Menunggu Pembayaran' &&
+                              !canPay
+                          ? 'Batas pembayaran belum tersedia atau telah lewat.'
+                          : _statusHint(reservation.statusPesanan),
                       style: const TextStyle(
                         color: AppColors.grayMuted,
                         fontSize: 12,
@@ -299,6 +308,14 @@ class _ReservationCard extends StatelessWidget {
                     size: 14,
                   ),
                 ],
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onOpen,
+                  child: Text(canPay ? 'Lanjutkan pembayaran' : 'Lihat detail'),
+                ),
               ),
             ],
           ),
@@ -344,7 +361,7 @@ class _StatusBadge extends StatelessWidget {
 String _statusHint(String status) {
   return switch (status) {
     'Menunggu Pembayaran' => 'Menunggu bukti pembayaran dikirim.',
-    'Menunggu Konfirmasi' => 'Sedang menunggu verifikasi admin.',
+    'Menunggu Konfirmasi' => 'Bukti sedang diperiksa',
     'Selesai' => 'Pesanan sudah disetujui.',
     'Batal' => 'Pesanan dibatalkan atau ditolak.',
     _ => 'Ketuk untuk melihat detail.',
@@ -379,7 +396,9 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({this.onlyActive = false});
+
+  final bool onlyActive;
 
   @override
   Widget build(BuildContext context) {
@@ -393,29 +412,38 @@ class _EmptyState extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.grayBorder),
           ),
-          child: const Column(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              const Icon(
                 Icons.receipt_long_outlined,
                 color: AppColors.grayMuted,
                 size: 42,
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Text(
-                'Belum ada riwayat pesanan.',
+                onlyActive
+                    ? 'Tidak ada pesanan aktif.'
+                    : 'Belum ada riwayat pesanan.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppColors.grayText,
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(
-                'Pesanan yang Anda buat akan tampil di halaman ini.',
+                onlyActive
+                    ? 'Pesanan lainnya tetap tersedia di Riwayat.'
+                    : 'Pesanan yang Anda buat akan tampil di halaman ini.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.grayMuted),
+                style: const TextStyle(color: AppColors.grayMuted),
               ),
+              if (onlyActive)
+                TextButton(
+                  onPressed: () => context.go('/riwayat'),
+                  child: const Text('Lihat semua riwayat'),
+                ),
             ],
           ),
         ),

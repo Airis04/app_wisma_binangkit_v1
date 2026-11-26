@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { jsonError, jsonOk } from "@/lib/mobile/api-response";
 import { requireMobileUser } from "@/lib/mobile/auth";
 import { formatReservasiMobile } from "@/lib/mobile/reservations";
+import { expireHolds } from "@/lib/reservation-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export async function GET(
   }
 
   try {
+    await expireHolds(prisma);
     const reservasi = await prisma.reservation.findUnique({
       where: { id_reservasi },
       include: {

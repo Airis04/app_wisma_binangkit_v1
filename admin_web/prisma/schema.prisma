@@ -16,9 +16,11 @@ model User {
   no_telepon   String   @db.VarChar(15)
   foto_profil  String?  @db.VarChar(255)
   role         String   @db.VarChar(10)
+  versi_token  Int      @default(0)
   created_at   DateTime @default(now()) @db.Timestamp()
 
   reservations Reservation[]
+  password_resets PasswordReset[]
 
   @@map("users")
 }
@@ -35,6 +37,7 @@ model Unit {
 
   reservations Reservation[]
   fotos        UnitFoto[]
+  tarif_periode UnitRate[]
 
   @@map("units")
 }
@@ -62,12 +65,34 @@ model Reservation {
   bukti_bayar    String?  @db.VarChar(255)
   status_pesanan String   @db.VarChar(25)
   created_at     DateTime @default(now()) @db.Timestamp()
+  batas_pembayaran DateTime? @db.Timestamptz(3)
+  kunci_idempotensi String? @db.VarChar(80)
+  rincian_harga Json? @db.JsonB
 
   user User @relation(fields: [id_user], references: [id_user])
   unit Unit @relation(fields: [id_unit], references: [id_unit])
 
   @@index([tgl_checkin, tgl_checkout])
+  @@unique([id_user, kunci_idempotensi])
   @@map("reservations")
+}
+
+model UnitRate {
+  id_tarif        String   @id @default(uuid()) @db.Uuid
+  id_unit         String   @db.Char(10)
+  nama_tarif      String   @db.VarChar(60)
+  tgl_mulai       DateTime @db.Date
+  tgl_selesai     DateTime @db.Date
+  harga_per_malam Int
+  prioritas       Int      @default(100)
+  aktif           Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamptz(3)
+  updated_at      DateTime @updatedAt @db.Timestamptz(3)
+
+  unit Unit @relation(fields: [id_unit], references: [id_unit], onDelete: Cascade)
+
+  @@index([id_unit, aktif, tgl_mulai, tgl_selesai])
+  @@map("unit_rates")
 }
 
 model OperationalCost {
@@ -78,6 +103,20 @@ model OperationalCost {
   total_pengeluaran     Int
 
   @@map("operational_costs")
+}
+
+model PasswordReset {
+  id_reset String @id @db.Uuid
+  id_user String? @db.Char(10)
+  email_hash String @db.Char(64)
+  kode_hash String @db.Char(64)
+  percobaan Int @default(0)
+  kedaluwarsa_at DateTime @db.Timestamptz(3)
+  digunakan_at DateTime? @db.Timestamptz(3)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  user User? @relation(fields: [id_user], references: [id_user], onDelete: Cascade)
+  @@index([email_hash, created_at])
+  @@map("password_resets")
 }
 
 model PaymentSetting {

@@ -42,6 +42,7 @@ export async function POST(request: Request) {
     email: user.email,
     nama_lengkap: user.nama_lengkap,
     role: "tamu",
+    versi_token: user.versi_token,
   });
 
   return jsonOk({

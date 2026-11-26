@@ -1,15 +1,10 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcrypt";
-import { z } from "zod";
+import { adminCredentialsSchema } from "./lib/admin-login";
 
 import { authConfig } from "./auth.config";
 import prisma from "./lib/prisma";
-
-const credentialsSchema = z.object({
-  email: z.email().max(30),
-  password: z.string().min(1),
-});
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -20,7 +15,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Kata Sandi", type: "password" },
       },
       async authorize(credentials) {
-        const parsed = credentialsSchema.safeParse(credentials);
+        const parsed = adminCredentialsSchema.safeParse(credentials);
         if (!parsed.success) return null;
 
         const { email, password } = parsed.data;

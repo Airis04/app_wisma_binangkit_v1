@@ -91,16 +91,24 @@ class AuthRepository {
     return _handleAuthResponse(response.data);
   }
 
+  Future<String> requestPasswordReset(String email) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/mobile/auth/forgot-password',
+      data: {'email': email.trim().toLowerCase()},
+    );
+    return _readData(response.data)['challenge_id'] as String;
+  }
+
   Future<String> resetPassword({
-    required String email,
-    required String noTelepon,
+    required String challengeId,
+    required String code,
     required String passwordBaru,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
-      '/mobile/auth/forgot-password',
+      '/mobile/auth/reset-password',
       data: {
-        'email': email,
-        'no_telepon': noTelepon,
+        'challenge_id': challengeId,
+        'code': code,
         'password_baru': passwordBaru,
       },
     );

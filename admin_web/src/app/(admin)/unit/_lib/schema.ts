@@ -30,6 +30,7 @@ export const unitFormSchema = z.object({
   harga_per_malam: z
     .number({ message: "Harga harus berupa angka" })
     .int("Harga harus bilangan bulat")
+    .max(2147483647, "Harga terlalu besar")
     .positive("Harga harus lebih dari 0"),
 }).refine(
   (data) => data.fasilitas.length > 0 || data.fasilitas_lainnya.trim().length > 0,

@@ -15,3 +15,8 @@ String formatTanggal(DateTime tanggal) => _tanggalFormatter.format(tanggal);
 
 String formatTanggalPendek(DateTime tanggal) =>
     _tanggalPendekFormatter.format(tanggal);
+
+String formatTenggatPembayaran(DateTime tenggat) {
+  final wib = tenggat.toUtc().add(const Duration(hours: 7));
+  return '${DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(wib)} WIB';
+}

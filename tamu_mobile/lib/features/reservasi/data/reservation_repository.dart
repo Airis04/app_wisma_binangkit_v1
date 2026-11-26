@@ -1,9 +1,64 @@
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/env.dart';
 import '../../../shared/api/api_exception.dart';
 import '../../../shared/api/dio_client.dart';
+import '../../auth/application/auth_controller.dart';
+
+class NightlyPrice {
+  const NightlyPrice({
+    required this.tanggal,
+    required this.tarif,
+    required this.subtotal,
+    required this.namaTarif,
+  });
+  final DateTime tanggal;
+  final int tarif;
+  final int subtotal;
+  final String namaTarif;
+  factory NightlyPrice.fromJson(Map<String, dynamic> json) => NightlyPrice(
+    tanggal: DateTime.parse(json['tanggal'] as String),
+    tarif: json['tarif'] as int,
+    subtotal: json['subtotal'] as int,
+    namaTarif: json['nama_tarif'] as String,
+  );
+}
+
+class PriceBreakdown {
+  const PriceBreakdown({
+    required this.jumlahMalam,
+    required this.rincianMalam,
+    required this.subtotal,
+    required this.totalTagihan,
+  });
+  final int jumlahMalam;
+  final List<NightlyPrice> rincianMalam;
+  final int subtotal;
+  final int totalTagihan;
+  factory PriceBreakdown.fromJson(Map<String, dynamic> json) => PriceBreakdown(
+    jumlahMalam: json['jumlah_malam'] as int,
+    rincianMalam: (json['rincian_malam'] as List)
+        .map(
+          (line) =>
+              NightlyPrice.fromJson(Map<String, dynamic>.from(line as Map)),
+        )
+        .toList(),
+    subtotal: json['subtotal'] as int,
+    totalTagihan: json['total_tagihan'] as int,
+  );
+}
+
+class PriceChangedException extends ApiException {
+  PriceChangedException({
+    required super.message,
+    required this.price,
+    required this.quoteToken,
+  }) : super(statusCode: 409);
+  final PriceBreakdown price;
+  final String quoteToken;
+}
 
 class ReservationMobile {
   const ReservationMobile({
@@ -19,6 +74,8 @@ class ReservationMobile {
     this.kategoriUnit,
     this.hargaPerMalam,
     this.kapasitasUnit,
+    this.batasPembayaran,
+    this.rincianHarga,
   });
 
   final String idReservasi;
@@ -33,6 +90,8 @@ class ReservationMobile {
   final String? kategoriUnit;
   final int? hargaPerMalam;
   final int? kapasitasUnit;
+  final DateTime? batasPembayaran;
+  final PriceBreakdown? rincianHarga;
 
   factory ReservationMobile.fromJson(Map<String, dynamic> json) {
     final unitJson = json['unit'];
@@ -43,7 +102,15 @@ class ReservationMobile {
       tglCheckin: DateTime.parse(json['tgl_checkin'] as String),
       tglCheckout: DateTime.parse(json['tgl_checkout'] as String),
       totalTagihan: json['total_tagihan'] as int,
+      rincianHarga: json['rincian_harga'] is Map<String, dynamic>
+          ? PriceBreakdown.fromJson(
+              json['rincian_harga'] as Map<String, dynamic>,
+            )
+          : null,
       statusPesanan: json['status_pesanan'] as String,
+      batasPembayaran: json['batas_pembayaran'] is String
+          ? DateTime.parse(json['batas_pembayaran'] as String).toLocal()
+          : null,
       createdAt: DateTime.parse(json['created_at'] as String),
       buktiBayar: json['bukti_bayar'] as String?,
       namaUnit: unitJson is Map<String, dynamic>
@@ -61,7 +128,12 @@ class ReservationMobile {
     );
   }
 
-  int get jumlahMalam => tglCheckout.difference(tglCheckin).inDays;
+  int get jumlahMalam =>
+      DateTime.utc(tglCheckout.year, tglCheckout.month, tglCheckout.day)
+          .difference(
+            DateTime.utc(tglCheckin.year, tglCheckin.month, tglCheckin.day),
+          )
+          .inDays;
 
   String? get buktiBayarUrl {
     final path = buktiBayar;
@@ -82,6 +154,8 @@ class AvailabilityResult {
     required this.totalTagihan,
     this.reason,
     this.overlap,
+    this.rincianHarga,
+    this.quoteToken,
   });
 
   final bool available;
@@ -90,6 +164,18 @@ class AvailabilityResult {
   final int totalTagihan;
   final String? reason;
   final ReservationOverlap? overlap;
+  final PriceBreakdown? rincianHarga;
+  final String? quoteToken;
+
+  factory AvailabilityResult.fromChangedPrice(PriceChangedException error) =>
+      AvailabilityResult(
+        available: true,
+        message: error.message,
+        jumlahMalam: error.price.jumlahMalam,
+        totalTagihan: error.price.totalTagihan,
+        rincianHarga: error.price,
+        quoteToken: error.quoteToken,
+      );
 
   factory AvailabilityResult.fromJson(Map<String, dynamic> json) {
     final overlapJson = json['overlap'];
@@ -100,6 +186,12 @@ class AvailabilityResult {
       jumlahMalam: json['jumlah_malam'] as int? ?? 0,
       totalTagihan: json['total_tagihan'] as int? ?? 0,
       reason: json['reason'] as String?,
+      rincianHarga: json['rincian_harga'] is Map<String, dynamic>
+          ? PriceBreakdown.fromJson(
+              json['rincian_harga'] as Map<String, dynamic>,
+            )
+          : null,
+      quoteToken: json['quote_token'] as String?,
       overlap: overlapJson is Map<String, dynamic>
           ? ReservationOverlap.fromJson(overlapJson)
           : null,
@@ -187,17 +279,42 @@ class ReservationRepository {
     required String idUnit,
     required DateTime checkin,
     required DateTime checkout,
+    required String quoteToken,
+    String? idempotencyKey,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/mobile/reservations',
-      data: {
-        'id_unit': idUnit,
-        'tgl_checkin': _dateOnly(checkin),
-        'tgl_checkout': _dateOnly(checkout),
-      },
-    );
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/mobile/reservations',
+        options: Options(
+          headers: {
+            if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+          },
+        ),
+        data: {
+          'id_unit': idUnit,
+          'tgl_checkin': _dateOnly(checkin),
+          'tgl_checkout': _dateOnly(checkout),
+          'quote_token': quoteToken,
+        },
+      );
 
-    return ReservationMobile.fromJson(_readData(response.data));
+      return ReservationMobile.fromJson(_readData(response.data));
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      if (error.response?.statusCode == 409 &&
+          body is Map<String, dynamic> &&
+          (body['code'] == 'PRICE_CHANGED' ||
+              body['code'] == 'PRICE_CONFIRMATION_REQUIRED') &&
+          body['data'] is Map<String, dynamic>) {
+        final data = body['data'] as Map<String, dynamic>;
+        throw PriceChangedException(
+          message: body['message'] as String,
+          price: PriceBreakdown.fromJson(data),
+          quoteToken: data['quote_token'] as String,
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<ReservationMobile> uploadBuktiBayar({
@@ -231,6 +348,14 @@ class ReservationRepository {
         .whereType<Map<String, dynamic>>()
         .map(ReservationMobile.fromJson)
         .toList();
+  }
+
+  Future<Uint8List> fetchProof(String idReservasi) async {
+    final response = await _dio.get<List<int>>(
+      '/mobile/reservations/$idReservasi/bukti-bayar',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data!);
   }
 
   Future<ReservationMobile> fetchReservation(String idReservasi) async {
@@ -280,11 +405,21 @@ final reservationRepositoryProvider = Provider<ReservationRepository>((ref) {
 });
 
 final myReservationsProvider = FutureProvider<List<ReservationMobile>>((ref) {
+  final userId = ref.watch(
+    authControllerProvider.select((state) => state.user?.idUser),
+  );
+  if (userId == null) return const [];
   return ref.watch(reservationRepositoryProvider).fetchMyReservations();
 });
 
 final reservationDetailProvider =
     FutureProvider.family<ReservationMobile, String>((ref, idReservasi) {
+      final userId = ref.watch(
+        authControllerProvider.select((state) => state.user?.idUser),
+      );
+      if (userId == null) {
+        throw ApiException(message: 'Silakan masuk kembali.', statusCode: 401);
+      }
       return ref
           .watch(reservationRepositoryProvider)
           .fetchReservation(idReservasi);
@@ -293,3 +428,16 @@ final reservationDetailProvider =
 final paymentSettingProvider = FutureProvider<PaymentSettingManual>((ref) {
   return ref.watch(reservationRepositoryProvider).fetchPaymentSetting();
 });
+
+// Berkas privat dibaca dengan interceptor JWT dan tidak disimpan di cache gambar disk.
+final proofImageProvider = FutureProvider.autoDispose.family<Uint8List, String>(
+  (ref, id) {
+    final userId = ref.watch(
+      authControllerProvider.select((state) => state.user?.idUser),
+    );
+    if (userId == null) {
+      throw ApiException(message: 'Silakan masuk kembali.', statusCode: 401);
+    }
+    return ref.watch(reservationRepositoryProvider).fetchProof(id);
+  },
+);

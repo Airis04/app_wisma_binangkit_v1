@@ -8,6 +8,7 @@ export type MobileJwtPayload = {
   email: string;
   nama_lengkap: string;
   role: "tamu";
+  versi_token?: number;
 };
 
 const TOKEN_EXPIRES_IN = "8h";
@@ -50,6 +51,7 @@ export function verifyMobileToken(token: string): MobileJwtPayload {
     email: payload.email,
     nama_lengkap: payload.nama_lengkap,
     role: "tamu",
+    versi_token: typeof payload.versi_token === "number" ? payload.versi_token : 0,
   };
 }
 
@@ -87,10 +89,11 @@ export async function requireMobileUser(request: Request) {
       no_telepon: true,
       foto_profil: true,
       role: true,
+      versi_token: true,
     },
   });
 
-  if (!user || user.role !== "tamu") {
+  if (!user || user.role !== "tamu" || user.versi_token !== (payload.versi_token ?? 0)) {
     return {
       ok: false as const,
       response: jsonError("Akun tamu tidak ditemukan", 401),

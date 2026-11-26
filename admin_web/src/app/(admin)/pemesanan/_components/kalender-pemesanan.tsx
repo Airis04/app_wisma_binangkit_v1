@@ -35,6 +35,8 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { formatRupiah } from "@/lib/format";
+import type { PriceSnapshot } from "@/lib/price-breakdown";
+import BillBreakdown from "@/components/bill-breakdown";
 
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "./kalender-pemesanan.css";
@@ -58,6 +60,7 @@ export type ReservasiEvent = {
   tgl_checkin: Date;
   tgl_checkout: Date;
   total_tagihan: number;
+  rincian_harga: PriceSnapshot | null;
   status_pesanan: string;
 };
 
@@ -237,7 +240,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
         </PopoverTrigger>
         {activeEvent && (
           <PopoverContent
-            className="w-[344px] border-gray-200 p-0"
+            className="max-h-[80vh] w-[420px] max-w-[95vw] overflow-y-auto border-gray-200 p-0"
             align="start"
           >
             <div className="space-y-3">
@@ -305,6 +308,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
                   </p>
                 </div>
               </div>
+              <div className="px-4 pb-4"><BillBreakdown snapshot={activeEvent.rincian_harga} total={activeEvent.total_tagihan} /></div>
             </div>
           </PopoverContent>
         )}

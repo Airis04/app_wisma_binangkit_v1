@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { jsonError, jsonOk } from "@/lib/mobile/api-response";
-import { parseDateOnly, STATUS_AKTIF_OVERLAP } from "@/lib/mobile/reservations";
+import { parseDateOnly } from "@/lib/mobile/reservations";
+import { activeReservationWhere } from "@/lib/reservation-service";
 import { formatUnitMobile, todayDateOnly } from "@/lib/mobile/units";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function GET(
         reservations: today
           ? {
               where: {
-                status_pesanan: { in: [...STATUS_AKTIF_OVERLAP] },
+                ...activeReservationWhere(),
                 tgl_checkin: { lte: today },
                 tgl_checkout: { gt: today },
               },

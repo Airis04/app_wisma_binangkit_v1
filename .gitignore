@@ -42,3 +42,6 @@ admin_web/public/uploads/profiles/
 *.sql
 *.dump
 *.backup
+
+# Migration adalah source, bukan backup database.
+!admin_web/prisma/migrations/**/migration.sql

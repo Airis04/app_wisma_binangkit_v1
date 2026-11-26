@@ -155,6 +155,10 @@ class AuthController extends StateNotifier<AuthState> {
         passwordLama: passwordLama,
         passwordBaru: passwordBaru,
       );
+      if (passwordBaru != null && passwordBaru.isNotEmpty) {
+        await logout();
+        return true;
+      }
       state = AuthState(
         status: AuthStatus.authenticated,
         user: user,

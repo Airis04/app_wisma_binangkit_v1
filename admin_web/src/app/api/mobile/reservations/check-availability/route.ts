@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { jsonError, jsonOk } from "@/lib/mobile/api-response";
 import { requireMobileUser } from "@/lib/mobile/auth";
+import prisma from "@/lib/prisma";
+import { calculateUnitPrice, createPriceQuote, PricingError } from "@/lib/pricing";
 import {
   cekKetersediaanUnit,
   validasiInputTanggalReservasi,
@@ -48,20 +50,22 @@ export async function POST(request: Request) {
       return jsonError(result.message, result.status);
     }
 
-    const totalTagihan = result.available
-      ? result.unit.harga_per_malam * tanggal.jumlah_malam
-      : 0;
+    const quote = result.available ? createPriceQuote(result.unit.id_unit,
+      await calculateUnitPrice(prisma, result.unit, tanggal.checkin, tanggal.checkout)) : null;
 
     return jsonOk({
       available: result.available,
       reason: result.reason,
       message: result.message,
       jumlah_malam: tanggal.jumlah_malam,
-      total_tagihan: totalTagihan,
+      total_tagihan: quote?.total_tagihan ?? 0,
+      rincian_harga: quote ? { versi: quote.versi, jumlah_malam: quote.jumlah_malam, rincian_malam: quote.rincian_malam, subtotal: quote.subtotal, total_tagihan: quote.total_tagihan } : null,
+      quote_token: quote?.quote_token ?? null,
       unit: result.unit,
       overlap: "overlap" in result ? result.overlap : null,
     });
   } catch (err) {
+    if (err instanceof PricingError) return jsonError(err.message, 400);
     console.error("Gagal cek ketersediaan:", err);
     return jsonError("Gagal cek ketersediaan", 500);
   }

@@ -8,6 +8,7 @@ import sharp from "sharp";
 
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
+import { lockUnit } from "@/lib/reservation-service";
 import { unitFormSchema, gabungFasilitas } from "./_lib/schema";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "units");
@@ -205,6 +206,7 @@ export async function updateUnit(
     remainingExistingFotos[0]?.file_path ?? newFotoPaths[0] ?? null;
 
   await prisma.$transaction(async (tx) => {
+    await lockUnit(tx, idUnit);
     if (removedIds.length > 0) {
       await tx.unitFoto.deleteMany({
         where: { id_foto: { in: removedIds }, id_unit: idUnit },

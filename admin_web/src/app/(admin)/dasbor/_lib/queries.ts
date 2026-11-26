@@ -1,4 +1,6 @@
 import prisma from "@/lib/prisma";
+import { proofUrl } from "@/lib/private-storage";
+import { readStoredPrice, type PriceSnapshot } from "@/lib/price-breakdown";
 
 export type DasborSummary = {
   pemasukan: number;
@@ -18,6 +20,7 @@ export type ReservasiPending = {
   tgl_checkin: string;
   tgl_checkout: string;
   total_tagihan: number;
+  rincian_harga: PriceSnapshot | null;
   bukti_bayar: string | null;
 };
 
@@ -143,6 +146,7 @@ export async function getReservasiPending(): Promise<ReservasiPending[]> {
     tgl_checkin: formatTanggalIndonesia(r.tgl_checkin),
     tgl_checkout: formatTanggalIndonesia(r.tgl_checkout),
     total_tagihan: r.total_tagihan,
-    bukti_bayar: r.bukti_bayar,
+    rincian_harga: readStoredPrice(r.rincian_harga),
+    bukti_bayar: r.bukti_bayar ? proofUrl(r.id_reservasi) : null,
   }));
 }

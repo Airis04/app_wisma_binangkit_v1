@@ -34,6 +34,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatRupiah } from "@/lib/format";
+import type { PriceSnapshot } from "@/lib/price-breakdown";
+import BillBreakdown from "@/components/bill-breakdown";
 import { setujuiReservasi, tolakReservasi } from "../_actions";
 
 export type ReservasiPending = {
@@ -43,6 +45,7 @@ export type ReservasiPending = {
   tgl_checkin: string;
   tgl_checkout: string;
   total_tagihan: number;
+  rincian_harga: PriceSnapshot | null;
   bukti_bayar: string | null;
 };
 
@@ -169,6 +172,7 @@ export default function TabelVerifikasiPembayaran({ data }: Props) {
                     </TableCell>
                     <TableCell className="text-right font-bold text-gray-900">
                       {formatRupiah(row.total_tagihan)}
+                      <details className="mt-2 max-w-md text-left font-normal"><summary className="cursor-pointer text-xs text-[#1E3A8A]">Rincian tagihan</summary><div className="mt-2 min-w-72"><BillBreakdown snapshot={row.rincian_harga} total={row.total_tagihan} /></div></details>
                     </TableCell>
                     <TableCell>
                       {row.bukti_bayar ? (

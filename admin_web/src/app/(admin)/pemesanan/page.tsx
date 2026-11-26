@@ -1,6 +1,7 @@
 import { CalendarDays, CheckCircle2, Clock3, Home, Search } from "lucide-react";
 
 import prisma from "@/lib/prisma";
+import { readStoredPrice } from "@/lib/price-breakdown";
 import { formatRupiah } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import PemesananView from "./_components/pemesanan-view";
@@ -101,6 +102,7 @@ export default async function PemesananPage({
     tgl_checkin: r.tgl_checkin,
     tgl_checkout: r.tgl_checkout,
     total_tagihan: r.total_tagihan,
+    rincian_harga: readStoredPrice(r.rincian_harga),
     status_pesanan: r.status_pesanan,
   }));
 

@@ -1,162 +1,68 @@
-import { mkdir, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-import sharp from "sharp";
-
+import { auth as adminAuth } from "@/auth";
 import prisma from "@/lib/prisma";
+import { readBearerToken, requireMobileUser } from "@/lib/mobile/auth";
 import { jsonError, jsonOk } from "@/lib/mobile/api-response";
-import { requireMobileUser } from "@/lib/mobile/auth";
 import { formatReservasiMobile } from "@/lib/mobile/reservations";
-
+import { saveProof, readProof, removeProof } from "@/lib/private-storage";
+import { lockUnit, expireHolds, reservationInclude } from "@/lib/reservation-service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ id_reservasi: string }> };
+const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", Vary: "Cookie, Authorization", "X-Content-Type-Options": "nosniff" };
 
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "payments");
-const PUBLIC_PATH_PREFIX = "/uploads/payments";
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-async function saveBuktiBayar(file: File, idReservasi: string) {
-  if (!ALLOWED_TYPES.includes(file.type)) {
-    throw new Error("INVALID_TYPE");
+export async function GET(request: Request, context: Context) {
+  let userId: string | undefined;
+  let isAdmin = false;
+  if (readBearerToken(request)) {
+    const user = await requireMobileUser(request);
+    if (!user.ok) return user.response;
+    userId = user.user.id_user;
+  } else {
+    const session = await adminAuth();
+    if (session?.user.role === "admin") {
+      const user = await prisma.user.findUnique({ where: { id_user: session.user.id_user }, select: { role: true } });
+      isAdmin = user?.role === "admin";
+    }
+    if (!isAdmin) return jsonError("Silakan masuk untuk melihat bukti pembayaran", 401);
   }
-
-  if (file.size > MAX_FILE_SIZE) {
-    throw new Error("FILE_TOO_LARGE");
-  }
-
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const compressed = await sharp(buffer)
-    .resize({ width: 1280, withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toBuffer();
-
-  const fileName = `${idReservasi}-${Date.now()}.webp`;
-  await writeFile(path.join(UPLOAD_DIR, fileName), compressed);
-  return `${PUBLIC_PATH_PREFIX}/${fileName}`;
-}
-
-async function unlinkPublicFile(publicPath: string | null) {
-  if (!publicPath) return;
-
-  try {
-    await unlink(path.join(UPLOAD_DIR, path.basename(publicPath)));
-  } catch {
-    // file lama mungkin sudah tidak ada, abaikan
-  }
-}
-
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ id_reservasi: string }> }
-) {
-  const auth = await requireMobileUser(request);
-  if (!auth.ok) return auth.response;
-
   const { id_reservasi } = await context.params;
-  if (id_reservasi.length > 10) {
-    return jsonError("ID reservasi tidak valid");
-  }
-
-  let formData: FormData;
+  const reservation = await prisma.reservation.findUnique({ where: { id_reservasi } });
+  if (!reservation?.bukti_bayar || (!isAdmin && reservation.id_user !== userId)) return new Response("Not found", { status: 404, headers: privateHeaders });
   try {
-    formData = await request.formData();
-  } catch {
-    return jsonError("Form data tidak valid");
-  }
+    return new Response(new Uint8Array(await readProof(reservation.bukti_bayar)), { headers: { ...privateHeaders, "Content-Type": "image/webp", "Content-Disposition": "inline; filename=\"bukti-pembayaran.webp\"" } });
+  } catch { return new Response("Not found", { status: 404, headers: privateHeaders }); }
+}
 
-  const file = formData.get("bukti_bayar");
-  if (!(file instanceof File) || file.size === 0) {
-    return jsonError("Bukti bayar wajib diunggah");
-  }
-
-  let newPath: string;
+export async function POST(request: Request, context: Context) {
+  const user = await requireMobileUser(request);
+  if (!user.ok) return user.response;
+  const { id_reservasi } = await context.params;
+  const initial = await prisma.reservation.findUnique({ where: { id_reservasi } });
+  if (!initial || initial.id_user !== user.user.id_user) return jsonError("Reservasi tidak ditemukan", 404);
+  let key: string | undefined;
   try {
-    newPath = await saveBuktiBayar(file, id_reservasi);
-  } catch (err) {
-    if (err instanceof Error && err.message === "INVALID_TYPE") {
-      return jsonError("Bukti bayar harus berupa JPG, PNG, atau WEBP");
-    }
-    if (err instanceof Error && err.message === "FILE_TOO_LARGE") {
-      return jsonError("Ukuran bukti bayar maksimal 5 MB");
-    }
-
-    console.error("Gagal menyimpan bukti bayar:", err);
-    return jsonError("Gagal menyimpan bukti bayar", 500);
-  }
-
+    const form = await request.formData();
+    const file = form.get("bukti_bayar");
+    if (!(file instanceof File)) return jsonError("Bukti pembayaran wajib dipilih");
+    key = await saveProof(file, id_reservasi);
+  } catch (error) { return jsonError(error instanceof Error ? error.message : "Upload bukti gagal"); }
   try {
-    const updated = await prisma.$transaction(async (tx) => {
-      const reservasi = await tx.reservation.findUnique({
-        where: { id_reservasi },
-        include: {
-          unit: {
-            select: {
-              id_unit: true,
-              nama_unit: true,
-              kategori: true,
-              harga_per_malam: true,
-              kapasitas: true,
-              foto_unit: true,
-              status_unit: true,
-            },
-          },
-        },
-      });
-
-      if (!reservasi || reservasi.id_user !== auth.user.id_user) {
-        throw new Error("RESERVASI_NOT_FOUND");
-      }
-
-      if (reservasi.status_pesanan !== "Menunggu Pembayaran") {
-        throw new Error("STATUS_INVALID");
-      }
-
-      const updatedReservasi = await tx.reservation.update({
-        where: { id_reservasi },
-        data: {
-          bukti_bayar: newPath,
-          status_pesanan: "Menunggu Konfirmasi",
-        },
-        include: {
-          unit: {
-            select: {
-              id_unit: true,
-              nama_unit: true,
-              kategori: true,
-              harga_per_malam: true,
-              kapasitas: true,
-              foto_unit: true,
-              status_unit: true,
-            },
-          },
-        },
-      });
-
-      return {
-        oldBuktiBayar: reservasi.bukti_bayar,
-        reservasi: updatedReservasi,
-      };
+    const result = await prisma.$transaction(async (tx) => {
+      await lockUnit(tx, initial.id_unit);
+      await expireHolds(tx, initial.id_unit);
+      const current = await tx.reservation.findUnique({ where: { id_reservasi }, include: reservationInclude });
+      if (!current || current.id_user !== user.user.id_user) return null;
+      if (current.bukti_bayar && ["Menunggu Konfirmasi", "Selesai"].includes(current.status_pesanan)) return { reservation: current, saved: false };
+      if (current.status_pesanan !== "Menunggu Pembayaran") return null;
+      const reservation = await tx.reservation.update({ where: { id_reservasi }, data: { bukti_bayar: key!, status_pesanan: "Menunggu Konfirmasi", batas_pembayaran: null }, include: reservationInclude });
+      return { reservation, saved: true };
     });
-
-    await unlinkPublicFile(updated.oldBuktiBayar);
-
-    return jsonOk(formatReservasiMobile(updated.reservasi));
-  } catch (err) {
-    await unlinkPublicFile(newPath);
-
-    if (err instanceof Error) {
-      if (err.message === "RESERVASI_NOT_FOUND") {
-        return jsonError("Reservasi tidak ditemukan", 404);
-      }
-      if (err.message === "STATUS_INVALID") {
-        return jsonError(
-          "Bukti bayar hanya bisa diunggah untuk reservasi Menunggu Pembayaran"
-        );
-      }
-    }
-
-    console.error("Gagal memperbarui bukti bayar:", err);
-    return jsonError("Gagal memperbarui bukti bayar", 500);
+    if (!result || !result.saved) await removeProof(key);
+    if (!result) return jsonError("Pesanan sudah berakhir atau batas pembayaran telah lewat", 409);
+    if (result.saved) await removeProof(initial.bukti_bayar);
+    return jsonOk(formatReservasiMobile(result.reservation));
+  } catch {
+    await removeProof(key);
+    return jsonError("Upload belum tersimpan. Silakan lanjutkan pesanan yang sama.", 500);
   }
 }

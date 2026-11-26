@@ -7,7 +7,13 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 function createPrismaClient() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL belum diisi");
+  // Adapter mengembalikan DateTime dalam UTC. Hindari offset sesi PostgreSQL
+  // menggeser pembacaan batas pembayaran dan masa berlaku kode reset.
+  const connectionUrl = new URL(process.env.DATABASE_URL);
+  const options = connectionUrl.searchParams.get("options") ?? "";
+  connectionUrl.searchParams.set("options", `${options} -c timezone=UTC`.trim());
+  const pool = new Pool({ connectionString: connectionUrl.toString() });
   const adapter = new PrismaPg(pool);
   return new PrismaClient({ adapter });
 }
