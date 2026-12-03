@@ -128,7 +128,7 @@ export default function PanelFilterUnit({ units, selected, onChange }: Props) {
         <CardContent className="space-y-3 pt-1 text-sm">
           <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-[#F9FAFB] px-3 py-2">
             <span className="inline-block h-3 w-8 rounded-full bg-[#EF4444]"></span>
-            <span className="text-gray-700">Terisi (reservasi Selesai)</span>
+            <span className="text-gray-700">Terisi (reservasi terkonfirmasi)</span>
           </div>
           <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-[#F9FAFB] px-3 py-2">
             <span className="inline-block h-3 w-8 rounded-full border border-[#10B981] bg-[#10B981]/10"></span>

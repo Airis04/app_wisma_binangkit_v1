@@ -5,6 +5,8 @@ import { jsonError, jsonOk } from "@/lib/mobile/api-response";
 import { formatReservasiMobile } from "@/lib/mobile/reservations";
 import { saveProof, readProof, removeProof } from "@/lib/private-storage";
 import { lockUnit, expireHolds, reservationInclude } from "@/lib/reservation-service";
+import { claimManualPayment } from "@/lib/payment-ledger";
+import { PaymentError } from "@/lib/midtrans";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id_reservasi: string }> };
@@ -54,6 +56,7 @@ export async function POST(request: Request, context: Context) {
       if (!current || current.id_user !== user.user.id_user) return null;
       if (current.bukti_bayar && ["Menunggu Konfirmasi", "Selesai"].includes(current.status_pesanan)) return { reservation: current, saved: false };
       if (current.status_pesanan !== "Menunggu Pembayaran") return null;
+      await claimManualPayment(tx, current, "MANUAL_REVIEW");
       const reservation = await tx.reservation.update({ where: { id_reservasi }, data: { bukti_bayar: key!, status_pesanan: "Menunggu Konfirmasi", batas_pembayaran: null }, include: reservationInclude });
       return { reservation, saved: true };
     });
@@ -61,8 +64,9 @@ export async function POST(request: Request, context: Context) {
     if (!result) return jsonError("Pesanan sudah berakhir atau batas pembayaran telah lewat", 409);
     if (result.saved) await removeProof(initial.bukti_bayar);
     return jsonOk(formatReservasiMobile(result.reservation));
-  } catch {
+  } catch (error) {
     await removeProof(key);
+    if (error instanceof PaymentError) return jsonError(error.message, error.status);
     return jsonError("Upload belum tersimpan. Silakan lanjutkan pesanan yang sama.", 500);
   }
 }

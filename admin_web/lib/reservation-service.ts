@@ -2,9 +2,10 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { calculateUnitPrice, createPriceQuote, matchesPriceQuote } from "@/lib/pricing";
 import type { PriceQuote } from "@/lib/price-breakdown";
+import { recordManualDecision } from "@/lib/payment-ledger";
 
 export const HOLD_MS = 15 * 60 * 1000;
-export const reservationInclude = { unit: { select: {
+export const reservationInclude = { payment: true, unit: { select: {
   id_unit: true, nama_unit: true, kategori: true, harga_per_malam: true,
   kapasitas: true, foto_unit: true, status_unit: true,
 } } } satisfies Prisma.ReservationInclude;
@@ -84,12 +85,16 @@ export async function decideReservation(id: string, approve: boolean) {
     const reservation = await tx.reservation.findUnique({ where: { id_reservasi: id } });
     if (!reservation || reservation.status_pesanan !== "Menunggu Konfirmasi") return { ok: false as const, message: "Reservasi sudah diproses atau belum memiliki bukti pembayaran" };
     if (approve) {
+      await expireHolds(tx, initial.id_unit);
       const conflict = await tx.reservation.findFirst({ where: {
-        id_reservasi: { not: id }, id_unit: initial.id_unit, status_pesanan: "Selesai",
+        id_reservasi: { not: id }, id_unit: initial.id_unit, ...activeReservationWhere(),
         tgl_checkin: { lt: reservation.tgl_checkout }, tgl_checkout: { gt: reservation.tgl_checkin },
       } });
       if (conflict) return { ok: false as const, message: "Slot sudah disetujui untuk reservasi lain" };
     }
+    const payment = await tx.paymentAttempt.findUnique({ where: { id_reservasi: id } });
+    if (payment?.channel === "MIDTRANS") return { ok: false as const, message: "Transaksi Midtrans diperiksa melalui status provider" };
+    await recordManualDecision(tx, reservation, approve);
     await tx.reservation.update({ where: { id_reservasi: id }, data: { status_pesanan: approve ? "Selesai" : "Batal" } });
     return { ok: true as const, message: approve ? "Pembayaran disetujui dan jadwal terkunci" : "Pesanan dibatalkan dan slot dilepas" };
   }, { isolationLevel: "ReadCommitted" });

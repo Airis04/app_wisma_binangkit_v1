@@ -44,9 +44,14 @@ Dio buildDioClient(TokenStorage tokenStorage) {
 
 DioException _normalizeError(DioException error) {
   final message = _extractMessage(error);
+  final data = error.response?.data;
   final apiException = ApiException(
     message: message,
     statusCode: error.response?.statusCode,
+    code: data is Map && data['code'] is String ? data['code'] as String : null,
+    traceId: data is Map && data['trace_id'] is String
+        ? data['trace_id'] as String
+        : null,
   );
   return error.copyWith(error: apiException);
 }

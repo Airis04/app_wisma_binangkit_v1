@@ -18,7 +18,11 @@ class WismaBinangkitApp extends ConsumerWidget {
       theme: buildAppTheme(),
       routerConfig: router,
       builder: (context, child) => ReservationRefreshScope(
-        routePath: () => router.routeInformationProvider.value.uri.path,
+        routePath: () {
+          final configuration = router.routerDelegate.currentConfiguration;
+          return configuration.lastOrNull?.matchedLocation ??
+              configuration.uri.path;
+        },
         child: child ?? const SizedBox.shrink(),
       ),
       locale: const Locale('id', 'ID'),

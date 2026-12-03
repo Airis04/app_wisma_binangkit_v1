@@ -114,7 +114,7 @@ export default async function PemesananPage({
 
   const summaryItems = [
     {
-      label: "Reservasi Selesai",
+      label: "Reservasi Terkonfirmasi",
       value: reservations.length,
       icon: CheckCircle2,
       helper: "Masuk kalender",
@@ -131,7 +131,7 @@ export default async function PemesananPage({
       label: "Pendapatan Terkunci",
       value: formatRupiah(totalPendapatan),
       icon: CalendarDays,
-      helper: "Status Selesai",
+      helper: "Pembayaran disetujui",
       className: "bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/20",
     },
   ];
@@ -151,7 +151,7 @@ export default async function PemesananPage({
             <p className="mt-1 max-w-3xl text-sm text-gray-500">
               Pantau ketersediaan unit dalam tampilan kalender bulanan. Pita
               merah menunjukkan tanggal yang sudah terisi reservasi dengan
-              status Selesai.
+              pembayaran yang sudah disetujui. Ini bukan status selesai menginap.
             </p>
           </div>
         </div>

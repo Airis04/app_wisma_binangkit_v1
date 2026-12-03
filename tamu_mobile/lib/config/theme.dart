@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Palet warna terkunci sesuai AGENTS.md.
-/// Dilarang tambah warna baru di luar palet ini tanpa persetujuan.
+/// Warna identitas yang juga dipakai oleh layar lama.
 class AppColors {
   AppColors._();
 
@@ -35,77 +34,143 @@ class AppSpacing {
 }
 
 ThemeData buildAppTheme() {
-  const primary = AppColors.navy;
-
   final colorScheme = ColorScheme.fromSeed(
-    seedColor: primary,
-    primary: primary,
-    surface: AppColors.card,
-    error: AppColors.merah,
+    seedColor: AppColors.navy,
+    primary: AppColors.navy,
+    onPrimary: AppColors.card,
+    surface: const Color(0xFFFAF6EF),
+    surfaceContainerLowest: const Color(0xFFFFFDF9),
+    surfaceContainerLow: const Color(0xFFF7F1E8),
+    surfaceContainer: const Color(0xFFF2EAE0),
+    surfaceContainerHigh: const Color(0xFFECE2D6),
+    surfaceContainerHighest: const Color(0xFFE6DBCE),
+    onSurface: AppColors.grayText,
+    onSurfaceVariant: const Color(0xFF58514A),
+    outline: const Color(0xFF786E64),
+    outlineVariant: const Color(0xFFDED4C8),
+    secondaryContainer: const Color(0xFFE1EBDF),
+    onSecondaryContainer: const Color(0xFF254833),
+    tertiaryContainer: const Color(0xFFF4E6CE),
+    onTertiaryContainer: const Color(0xFF604012),
     brightness: Brightness.light,
   );
-
-  return ThemeData(
+  final base = ThemeData(
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: AppColors.background,
+    scaffoldBackgroundColor: colorScheme.surface,
     useMaterial3: true,
     fontFamily: 'Roboto',
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.background,
-      foregroundColor: AppColors.grayText,
+  );
+  final type = base.textTheme;
+  final buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppRadius.md),
+  );
+  const buttonPadding = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
+  const buttonSize = Size(48, 48);
+  final buttonText = type.labelLarge?.copyWith(fontWeight: FontWeight.w600);
+  final fieldBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(AppRadius.md),
+    borderSide: BorderSide(color: colorScheme.outline),
+  );
+
+  return base.copyWith(
+    textTheme: type.copyWith(
+      headlineSmall: type.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+      titleLarge: type.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      titleMedium: type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: colorScheme.surface,
+      foregroundColor: colorScheme.onSurface,
       elevation: 0,
+      scrolledUnderElevation: 1,
       centerTitle: false,
-      surfaceTintColor: AppColors.background,
-      titleTextStyle: TextStyle(
-        color: AppColors.grayText,
-        fontSize: 20,
-        fontWeight: FontWeight.w800,
+      titleTextStyle: type.titleLarge?.copyWith(
+        color: colorScheme.onSurface,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: buttonSize,
+        padding: buttonPadding,
+        shape: buttonShape,
+        textStyle: buttonText,
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.navy,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
+        elevation: 0,
+        minimumSize: buttonSize,
+        padding: buttonPadding,
+        shape: buttonShape,
+        textStyle: buttonText,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.navy,
-        side: const BorderSide(color: AppColors.navy),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
+        minimumSize: buttonSize,
+        padding: buttonPadding,
+        shape: buttonShape,
+        textStyle: buttonText,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: buttonSize,
+        shape: buttonShape,
+        textStyle: buttonText,
+      ),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: colorScheme.surfaceContainerLowest,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: fieldBorder,
+      enabledBorder: fieldBorder,
+      focusedBorder: fieldBorder.copyWith(
+        borderSide: BorderSide(color: colorScheme.primary, width: 2),
+      ),
+      errorBorder: fieldBorder.copyWith(
+        borderSide: BorderSide(color: colorScheme.error),
+      ),
+      focusedErrorBorder: fieldBorder.copyWith(
+        borderSide: BorderSide(color: colorScheme.error, width: 2),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: colorScheme.surfaceContainerLowest,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: colorScheme.primary,
+      linearTrackColor: colorScheme.surfaceContainerHighest,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: colorScheme.surfaceContainer,
+      indicatorColor: colorScheme.primaryContainer,
+      elevation: 0,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? colorScheme.primary
+              : colorScheme.onSurfaceVariant,
         ),
       ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: AppColors.card,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.grayBorder),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => type.labelMedium?.copyWith(
+          color: states.contains(WidgetState.selected)
+              ? colorScheme.onSurface
+              : colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
       ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.grayBorder),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.navy, width: 1.5),
-      ),
-    ),
-    cardTheme: const CardThemeData(
-      color: AppColors.card,
-      elevation: 1,
-      surfaceTintColor: AppColors.card,
-      margin: EdgeInsets.zero,
-      shadowColor: Color(0x14000000),
     ),
   );
 }

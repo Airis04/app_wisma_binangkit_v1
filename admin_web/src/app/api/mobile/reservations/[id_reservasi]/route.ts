@@ -2,7 +2,8 @@ import prisma from "@/lib/prisma";
 import { jsonError, jsonOk } from "@/lib/mobile/api-response";
 import { requireMobileUser } from "@/lib/mobile/auth";
 import { formatReservasiMobile } from "@/lib/mobile/reservations";
-import { expireHolds } from "@/lib/reservation-service";
+import { expireHolds, reservationInclude } from "@/lib/reservation-service";
+import { reconcilePayment } from "@/lib/payment-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +22,10 @@ export async function GET(
 
   try {
     await expireHolds(prisma);
-    const reservasi = await prisma.reservation.findUnique({
+    let reservasi = await prisma.reservation.findUnique({
       where: { id_reservasi },
       include: {
+        ...reservationInclude,
         unit: {
           select: {
             id_unit: true,
@@ -42,7 +44,11 @@ export async function GET(
       return jsonError("Reservasi tidak ditemukan", 404);
     }
 
-    return jsonOk(formatReservasiMobile(reservasi));
+    if (reservasi.payment?.channel === "MIDTRANS") {
+      try { await reconcilePayment(id_reservasi); } catch { /* Data sebelumnya tetap; error diagnostik tersimpan tanpa credential. */ }
+      reservasi = await prisma.reservation.findUniqueOrThrow({ where: { id_reservasi }, include: reservationInclude });
+    }
+    return jsonOk(formatReservasiMobile(reservasi, true), { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
   } catch (err) {
     console.error("Gagal mengambil detail reservasi:", err);
     return jsonError("Gagal mengambil detail reservasi", 500);

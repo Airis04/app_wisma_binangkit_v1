@@ -150,3 +150,7 @@ Batas memori hanya untuk proses build. APK debug bukan paket distribusi; signing
 rilis bawaan masih perlu disiapkan terpisah. API_BASE_URL harus berakhir /api.
 Emulator Android default memakai http://10.0.2.2:3000/api. Integrasi Midtrans,
 RabbitMQ, refund, promo dan fitur lanjutan tidak termasuk tahap ini.
+
+Lanjutan pembayaran otomatis sandbox tersedia pada
+[TAHAP_2B_PEMBAYARAN.md](TAHAP_2B_PEMBAYARAN.md). Ia mempertahankan aturan fondasi
+di atas; memerlukan migration additive sendiri dan default belum aktif.

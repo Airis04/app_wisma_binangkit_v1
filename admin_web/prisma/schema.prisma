@@ -71,10 +71,45 @@ model Reservation {
 
   user User @relation(fields: [id_user], references: [id_user])
   unit Unit @relation(fields: [id_unit], references: [id_unit])
+  payment PaymentAttempt?
 
   @@index([tgl_checkin, tgl_checkout])
   @@unique([id_user, kunci_idempotensi])
   @@map("reservations")
+}
+
+// Satu intent/jalur tetap per reservasi; retry Snap memakai provider_order_id sama.
+model PaymentAttempt {
+  id_payment String @id @default(uuid()) @db.Uuid
+  id_reservasi String @unique @db.Char(10)
+  channel String @db.VarChar(10)
+  status String @db.VarChar(20)
+  expected_amount Int
+  currency String @default("IDR") @db.Char(3)
+  provider_order_id String? @unique @db.VarChar(50)
+  provider_transaction_id String? @unique @db.VarChar(100)
+  payment_method String? @db.VarChar(50)
+  provider_status String? @db.VarChar(30)
+  snap_token String? @db.VarChar(100)
+  checkout_url String? @db.VarChar(500)
+  expires_at DateTime? @db.Timestamptz(3)
+  paid_at DateTime? @db.Timestamptz(3)
+  received_at DateTime? @db.Timestamptz(3)
+  confirmed_at DateTime? @db.Timestamptz(3)
+  needs_review Boolean @default(false)
+  review_reason String? @db.VarChar(80)
+  legacy Boolean @default(false)
+  lease_owner String? @db.Uuid
+  lease_until DateTime? @db.Timestamptz(3)
+  next_check_at DateTime? @db.Timestamptz(3)
+  last_checked_at DateTime? @db.Timestamptz(3)
+  last_error_code String? @db.VarChar(50)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  reservation Reservation @relation(fields: [id_reservasi], references: [id_reservasi])
+  @@index([needs_review, created_at])
+  @@index([channel, status, next_check_at])
+  @@map("payment_attempts")
 }
 
 model UnitRate {

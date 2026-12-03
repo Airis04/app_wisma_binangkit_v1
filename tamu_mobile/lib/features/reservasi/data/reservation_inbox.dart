@@ -7,12 +7,21 @@ import 'reservation_repository.dart';
 
 bool canContinuePayment(ReservationMobile order, DateTime now) =>
     order.statusPesanan == 'Menunggu Pembayaran' &&
+    order.payment?.isPaid != true &&
+    order.payment?.needsReview != true &&
+    order.payment?.isClosed != true &&
     order.batasPembayaran != null &&
     order.batasPembayaran!.isAfter(now);
 
 bool requiresReservationAction(ReservationMobile order, DateTime now) =>
     canContinuePayment(order, now) ||
+    order.payment?.needsReview == true ||
     order.statusPesanan == 'Menunggu Konfirmasi';
+
+bool canUploadManualProof(ReservationMobile order, DateTime now) =>
+    canContinuePayment(order, now) &&
+    order.payment?.channel != 'MIDTRANS' &&
+    (!order.automaticPaymentAvailable || order.payment?.channel == 'MANUAL');
 
 /// Jangan menampilkan cache akun sebelumnya selama dependency akun dimuat ulang.
 final reservationFeedProvider = Provider<AsyncValue<List<ReservationMobile>>>((

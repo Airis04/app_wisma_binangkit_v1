@@ -1,5 +1,9 @@
 # Tahap 2A — Harga periode dan rincian tagihan
 
+Label dan penyajian Android terbaru mengikuti [panduan P1/P2](UX_RESERVASI_P1.md).
+Pembayaran otomatis sandbox dilanjutkan pada [Tahap 2B](TAHAP_2B_PEMBAYARAN.md),
+tanpa menghitung ulang snapshot/tagihan yang sudah tersimpan.
+
 ## Kebijakan tarif
 
 - Tarif dasar berasal dari `units.harga_per_malam`. Weekend biasa memakai tarif

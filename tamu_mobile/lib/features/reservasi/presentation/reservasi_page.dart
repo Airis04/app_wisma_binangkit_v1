@@ -1,20 +1,19 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../config/theme.dart';
 import '../../../shared/api/api_exception.dart';
 import '../../../shared/utils/format.dart';
-import '../../../shared/widgets/price_breakdown_card.dart';
 import '../../katalog/data/unit_repository.dart';
 import '../data/reservation_repository.dart';
 import '../data/reservation_inbox.dart';
 import 'active_reservations_panel.dart';
-import 'payment_instructions.dart';
+import 'reservation_summary_card.dart';
 
 class ReservasiPage extends ConsumerStatefulWidget {
   const ReservasiPage({required this.idUnit, super.key});
@@ -30,7 +29,6 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
   DateTime? _checkout;
   String? _dateHint;
   AvailabilityResult? _availability;
-  XFile? _buktiBayar;
   ReservationMobile? _pendingReservation;
   PriceBreakdown? _previousPrice;
   String? _priceChangeMessage;
@@ -39,12 +37,10 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
     16,
     (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
-  bool _isPaymentStep = false;
   bool _isCheckingAvailability = false;
   bool _isSubmitting = false;
   bool _requiresPriceApproval = false;
   String? _errorMessage;
-  String? _successMessage;
 
   int _jumlahMalam() {
     final checkin = _checkin;
@@ -105,29 +101,11 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
         _dateHint = null;
       }
       _errorMessage = null;
-      _successMessage = null;
       _availability = null;
       _requiresPriceApproval = false;
       _previousPrice = null;
       _priceChangeMessage = null;
-      _buktiBayar = null;
-      _isPaymentStep = false;
       _idempotencyKey = _newKey();
-    });
-  }
-
-  Future<void> _pickBuktiBayar() async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-    );
-    if (file == null) return;
-
-    setState(() {
-      _buktiBayar = file;
-      _errorMessage = null;
-      _successMessage = null;
     });
   }
 
@@ -161,10 +139,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
       _previousPrice = null;
       _priceChangeMessage = null;
       _errorMessage = null;
-      _successMessage = null;
       _availability = null;
-      _buktiBayar = null;
-      _isPaymentStep = false;
     });
 
     try {
@@ -181,8 +156,6 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
         _availability = result;
         if (!result.available) {
           _errorMessage = _availabilityMessage(result);
-        } else {
-          _successMessage = 'Tanggal tersedia. Tinjau ringkasan tagihan.';
         }
       });
     } catch (err) {
@@ -200,6 +173,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
   }
 
   Future<void> _continueToPayment(UnitHomestay unit) async {
+    if (_isSubmitting) return;
     if (_availability?.available != true || _availability?.quoteToken == null) {
       setState(() {
         _errorMessage = 'Cek ketersediaan tanggal terlebih dahulu.';
@@ -231,12 +205,19 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
       ref.invalidate(myReservationsProvider);
       setState(() {
         _pendingReservation = reservation;
-        _isPaymentStep = true;
+        _availability = null;
         _requiresPriceApproval = false;
         _previousPrice = null;
         _priceChangeMessage = null;
-        _successMessage = null;
       });
+      unawaited(
+        openReservation(
+          context,
+          ref,
+          reservation.idReservasi,
+          initialReservation: reservation,
+        ),
+      );
     } on PriceChangedException catch (error) {
       if (!mounted) return;
       final previousTotal = _availability?.totalTagihan;
@@ -244,9 +225,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
       setState(() {
         _availability = AvailabilityResult.fromChangedPrice(error);
         _previousPrice = previousPrice;
-        _isPaymentStep = false;
         _requiresPriceApproval = true;
-        _successMessage = null;
         _errorMessage = null;
         _priceChangeMessage = previousTotal == error.price.totalTagihan
             ? 'Tarif per malam berubah. Total tagihan tetap ${formatRupiah(error.price.totalTagihan)}. Periksa tanggal yang ditandai dan setujui kembali. Pesanan untuk penawaran ini belum dibuat.'
@@ -265,19 +244,6 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
     }
   }
 
-  void _backToDateStep() {
-    setState(() {
-      _isPaymentStep = false;
-      _availability = null;
-      _previousPrice = null;
-      _priceChangeMessage = null;
-      _requiresPriceApproval = false;
-      _buktiBayar = null;
-      _errorMessage = null;
-      _successMessage = null;
-    });
-  }
-
   ReservationMobile? _currentReservation() {
     final current = _pendingReservation;
     if (current == null) return null;
@@ -294,7 +260,16 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
         left.year == right.year &&
         left.month == right.month &&
         left.day == right.day;
-    for (final reservation in ref.read(actionableReservationsProvider)) {
+    final current = _currentReservation();
+    for (final reservation in [
+      ...ref.read(actionableReservationsProvider),
+      if (current != null &&
+          requiresReservationAction(
+            current,
+            ref.read(reservationMomentProvider),
+          ))
+        current,
+    ]) {
       if (reservation.idUnit == widget.idUnit &&
           (reservation.statusPesanan == 'Menunggu Pembayaran' ||
               reservation.statusPesanan == 'Menunggu Konfirmasi') &&
@@ -304,77 +279,6 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
       }
     }
     return null;
-  }
-
-  Future<void> _submit() async {
-    if (!_validateTanggal()) return;
-
-    if (_availability?.available != true) {
-      setState(() {
-        _errorMessage = 'Cek ketersediaan tanggal terlebih dahulu.';
-      });
-      return;
-    }
-
-    final checkin = _checkin;
-    final checkout = _checkout;
-    final buktiBayar = _buktiBayar;
-
-    if (checkin == null || checkout == null) return;
-
-    if (buktiBayar == null) {
-      setState(() {
-        _errorMessage = 'Unggah bukti bayar terlebih dahulu.';
-      });
-      return;
-    }
-
-    setState(() {
-      _isSubmitting = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
-
-    try {
-      final repository = ref.read(reservationRepositoryProvider);
-      final pending = _currentReservation();
-      if (pending == null) {
-        throw ApiException(
-          message:
-              'Pesanan belum dikonfirmasi. Kembali dan tinjau rincian harga terlebih dahulu.',
-        );
-      }
-      if (!canContinuePayment(pending, ref.read(reservationClockProvider)())) {
-        throw ApiException(
-          message:
-              'Status pesanan sudah berubah. Buka detail pesanan untuk melihat status terbaru.',
-        );
-      }
-
-      final reservasi = await repository.uploadBuktiBayar(
-        idReservasi: pending.idReservasi,
-        filePath: buktiBayar.path,
-      );
-
-      if (!mounted) return;
-      ref.invalidate(myReservationsProvider);
-      setState(() {
-        _successMessage =
-            'Reservasi ${reservasi.idReservasi} dikirim dan menunggu konfirmasi pemilik.';
-      });
-      await _showPaymentSuccessDialog(reservasi.idReservasi);
-    } catch (err) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = _messageFromError(err);
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-        });
-      }
-    }
   }
 
   String _messageFromError(Object err) {
@@ -398,60 +302,6 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
     return result.message;
   }
 
-  Future<void> _showPaymentSuccessDialog(String idReservasi) async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-          ),
-          title: Column(
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: AppColors.hijau.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle,
-                  color: AppColors.hijau,
-                  size: 34,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Bukti Pembayaran Terkirim',
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-          content: Text(
-            'Reservasi $idReservasi sudah masuk ke verifikasi pemilik. Status pesanan bisa dilihat di Riwayat.',
-            textAlign: TextAlign.center,
-          ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Tutup'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                context.go('/riwayat');
-              },
-              child: const Text('Lihat Pesanan'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final unit = ref.watch(unitDetailProvider(widget.idUnit));
@@ -460,18 +310,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
     final currentReservation = _currentReservation();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pesan Unit'),
-        actions: [
-          if (_isPaymentStep && currentReservation != null)
-            IconButton(
-              tooltip: 'Lihat detail pesanan',
-              icon: const Icon(Icons.receipt_long_outlined),
-              onPressed: () =>
-                  openReservation(context, ref, currentReservation.idReservasi),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Pesan Unit')),
       body: unit.when(
         data: (data) => _ReservasiForm(
           unit: data,
@@ -484,20 +323,14 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
           requiresPriceApproval: _requiresPriceApproval,
           previousPrice: _previousPrice,
           priceChangeMessage: _priceChangeMessage,
-          buktiBayar: _buktiBayar,
           jumlahMalam: _jumlahMalam(),
-          isPaymentStep: _isPaymentStep,
           isCheckingAvailability: _isCheckingAvailability,
           isSubmitting: _isSubmitting,
           errorMessage: _errorMessage,
-          successMessage: _successMessage,
           onPickCheckin: () => _pickDate(isCheckin: true),
           onPickCheckout: () => _pickDate(isCheckin: false),
           onCheckAvailability: () => _checkAvailability(data),
           onContinueToPayment: () => _continueToPayment(data),
-          onBackToDateStep: _backToDateStep,
-          onPickBukti: _pickBuktiBayar,
-          onSubmit: _submit,
         ),
         error: (error, _) => _ErrorState(
           onRetry: () => ref.invalidate(unitDetailProvider(widget.idUnit)),
@@ -508,7 +341,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
   }
 }
 
-class _ReservasiForm extends ConsumerWidget {
+class _ReservasiForm extends StatelessWidget {
   const _ReservasiForm({
     required this.unit,
     required this.checkin,
@@ -520,253 +353,140 @@ class _ReservasiForm extends ConsumerWidget {
     required this.requiresPriceApproval,
     required this.previousPrice,
     required this.priceChangeMessage,
-    required this.buktiBayar,
     required this.jumlahMalam,
-    required this.isPaymentStep,
     required this.isCheckingAvailability,
     required this.isSubmitting,
+    required this.errorMessage,
     required this.onPickCheckin,
     required this.onPickCheckout,
     required this.onCheckAvailability,
     required this.onContinueToPayment,
-    required this.onBackToDateStep,
-    required this.onPickBukti,
-    required this.onSubmit,
-    this.errorMessage,
-    this.successMessage,
   });
 
   final UnitHomestay unit;
-  final DateTime? checkin;
-  final DateTime? checkout;
+  final DateTime? checkin, checkout;
   final String? dateHint;
   final AvailabilityResult? availability;
-  final ReservationMobile? pendingReservation;
-  final ReservationMobile? existingReservationForDates;
+  final ReservationMobile? pendingReservation, existingReservationForDates;
   final bool requiresPriceApproval;
   final PriceBreakdown? previousPrice;
   final String? priceChangeMessage;
-  final XFile? buktiBayar;
   final int jumlahMalam;
-  final bool isPaymentStep;
-  final bool isCheckingAvailability;
-  final bool isSubmitting;
+  final bool isCheckingAvailability, isSubmitting;
   final String? errorMessage;
-  final String? successMessage;
-  final VoidCallback onPickCheckin;
-  final VoidCallback onPickCheckout;
-  final VoidCallback onCheckAvailability;
+  final VoidCallback onPickCheckin, onPickCheckout, onCheckAvailability;
   final VoidCallback onContinueToPayment;
-  final VoidCallback onBackToDateStep;
-  final VoidCallback onPickBukti;
-  final VoidCallback onSubmit;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isBusy = isCheckingAvailability || isSubmitting;
+  Widget build(BuildContext context) {
+    final busy = isCheckingAvailability || isSubmitting;
     final validDates =
         checkin != null && checkout != null && checkout!.isAfter(checkin!);
-    final isAvailable = validDates && availability?.available == true;
-    final price = isPaymentStep
-        ? pendingReservation?.rincianHarga
-        : availability?.rincianHarga;
-    final totalTagihan = isPaymentStep
-        ? pendingReservation?.totalTagihan ?? 0
-        : availability?.totalTagihan ?? 0;
+    final quote = availability;
+    final hasQuote = validDates && quote?.available == true;
     final canContinue =
-        !isPaymentStep &&
-        isAvailable &&
-        availability?.quoteToken != null &&
+        hasQuote &&
+        quote?.quoteToken != null &&
         existingReservationForDates == null;
-    final canPay =
-        isPaymentStep &&
-        pendingReservation != null &&
-        canContinuePayment(
-          pendingReservation!,
-          ref.watch(reservationMomentProvider),
-        );
-
-    if (!unit.bisaDipesan) {
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (pendingReservation != null)
-            PreviousReservationReminder(reservation: pendingReservation!),
-          _UnitSummaryCard(unit: unit),
-          const SizedBox(height: 16),
-          const _BlockedUnitCard(),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: () => context.go('/'),
-            icon: const Icon(Icons.home_work_outlined),
-            label: const Text('Pilih Unit Lain'),
-          ),
-        ],
-      );
-    }
-
+    final previous = existingReservationForDates ?? pendingReservation;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
-        if (!isPaymentStep) ...[
-          _UnitSummaryCard(unit: unit),
-          if (existingReservationForDates != null || pendingReservation != null)
-            PreviousReservationReminder(
-              reservation: existingReservationForDates ?? pendingReservation!,
-              matchesDates: existingReservationForDates != null,
-              searchingOtherDates: pendingReservation != null,
-            ),
-          const SizedBox(height: 16),
-        ],
-        _StepHeader(isPaymentStep: isPaymentStep),
+        const ReservationProgress(payment: false),
+        const SizedBox(height: 12),
+        if (!hasQuote) _UnitSummaryCard(unit: unit),
+        if (previous != null)
+          PreviousReservationReminder(
+            reservation: previous,
+            matchesDates: existingReservationForDates != null,
+            searchingOtherDates: pendingReservation != null,
+          ),
         const SizedBox(height: 16),
-        if (!isPaymentStep) ...[
+        if (!unit.bisaDipesan) ...[
+          const _BlockedUnitCard(),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => context.go('/'),
+            child: const Text('Pilih Unit Lain'),
+          ),
+        ] else ...[
           _DateSelectionCard(
             checkin: checkin,
             checkout: checkout,
             hint: dateHint,
-            onPickCheckin: isBusy ? null : onPickCheckin,
-            onPickCheckout: isBusy || checkin == null ? null : onPickCheckout,
+            onPickCheckin: busy ? null : onPickCheckin,
+            onPickCheckout: busy || checkin == null ? null : onPickCheckout,
           ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: isBusy || !validDates ? null : onCheckAvailability,
-            child: isCheckingAvailability
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.card,
-                    ),
-                  )
-                : const Text('Cek Ketersediaan'),
-          ),
-        ],
-        const SizedBox(height: 16),
-        if (!isPaymentStep && priceChangeMessage != null) ...[
-          Semantics(
-            liveRegion: true,
-            child: _MessageBox(message: priceChangeMessage!, isError: true),
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (!isPaymentStep &&
-            availability != null &&
-            existingReservationForDates == null) ...[
-          _AvailabilityStatusCard(
-            result: availability!,
-            message: availability!.available
-                ? 'Unit bisa dipesan untuk tanggal yang dipilih.'
-                : errorMessage ?? availability!.message,
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (isPaymentStep && pendingReservation != null)
-          ReservationSummary(reservation: pendingReservation!)
-        else
-          _SummaryCard(
-            subtotal: isAvailable ? price?.subtotal : null,
-            jumlahMalam: isPaymentStep
-                ? pendingReservation?.jumlahMalam ?? jumlahMalam
-                : jumlahMalam,
-            totalTagihan: isPaymentStep || isAvailable ? totalTagihan : null,
-            checkin: isPaymentStep ? pendingReservation?.tglCheckin : checkin,
-            checkout: isPaymentStep
-                ? pendingReservation?.tglCheckout
-                : checkout,
-          ),
-        if (price != null || isPaymentStep) ...[
           const SizedBox(height: 12),
-          PriceBreakdownCard(
-            price: price,
-            totalTagihan: totalTagihan,
-            previousPrice: isPaymentStep ? null : previousPrice,
-            showTotals: false,
-          ),
-        ] else if (availability == null) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'Cek ketersediaan untuk melihat rincian tarif setiap malam dan total terbaru.',
-          ),
-        ],
-        if (!isPaymentStep &&
-            !isAvailable &&
-            availability?.available == false) ...[
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: isBusy ? null : onPickCheckin,
-            icon: const Icon(Icons.event_repeat_outlined),
-            label: const Text('Pilih Tanggal Lain'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: isBusy ? null : () => context.go('/'),
-            icon: const Icon(Icons.home_work_outlined),
-            label: const Text('Pilih Unit Lain'),
-          ),
-        ],
-        if (canContinue) ...[
-          const SizedBox(height: 16),
-          const Text(
-            'Konfirmasi membuat pesanan dan menahan unit selama 15 menit. Selesaikan pembayaran dan kirim bukti sebelum tenggat.',
-          ),
-          const SizedBox(height: 8),
           ElevatedButton(
-            onPressed: isBusy ? null : onContinueToPayment,
+            onPressed: busy || !validDates ? null : onCheckAvailability,
             child: Text(
-              isSubmitting
-                  ? 'Memeriksa harga dan slot...'
-                  : requiresPriceApproval
-                  ? 'Setujui harga terbaru dan konfirmasi'
-                  : 'Konfirmasi reservasi',
-              textAlign: TextAlign.center,
+              isCheckingAvailability
+                  ? 'Memeriksa tanggal…'
+                  : 'Cek Ketersediaan',
             ),
           ),
+          if (priceChangeMessage != null) ...[
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              child: _MessageBox(message: priceChangeMessage!, isError: true),
+            ),
+          ],
+          if (hasQuote && existingReservationForDates == null) ...[
+            const SizedBox(height: 16),
+            ReservationSummaryCard(
+              unitName: unit.namaUnit,
+              checkin: checkin!,
+              checkout: checkout!,
+              nights: jumlahMalam,
+              total: quote!.totalTagihan,
+              price: quote.rincianHarga,
+              previousPrice: previousPrice,
+              key: ValueKey(quote.quoteToken),
+            ),
+          ],
+          if (quote?.available == false &&
+              existingReservationForDates == null) ...[
+            const SizedBox(height: 16),
+            _AvailabilityStatusCard(
+              result: quote!,
+              message: errorMessage ?? quote.message,
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: busy ? null : onPickCheckin,
+              child: const Text('Pilih Tanggal Lain'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: busy ? null : () => context.go('/'),
+              child: const Text('Pilih Unit Lain'),
+            ),
+          ] else if (errorMessage != null &&
+              existingReservationForDates == null) ...[
+            const SizedBox(height: 14),
+            _MessageBox(message: errorMessage!, isError: true),
+          ],
+          if (canContinue) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Konfirmasi membuat pesanan dan menahan unit selama 15 menit untuk pembayaran.',
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: busy ? null : onContinueToPayment,
+              child: Text(
+                isSubmitting
+                    ? 'Memeriksa harga dan slot...'
+                    : requiresPriceApproval
+                    ? 'Setujui harga terbaru dan konfirmasi'
+                    : 'Konfirmasi reservasi',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
         ],
-        if (canPay) ...[
-          const SizedBox(height: 16),
-          const PaymentInstructions(),
-          const SizedBox(height: 16),
-          _UploadProofCard(
-            onPressed: isBusy ? null : onPickBukti,
-            fileName: buktiBayar?.name,
-          ),
-          const SizedBox(height: 8),
-        ],
-        if (isPaymentStep) ...[
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: isBusy ? null : onBackToDateStep,
-            icon: const Icon(Icons.search),
-            label: const Text('Cari tanggal lain'),
-          ),
-        ],
-        if (errorMessage != null &&
-            existingReservationForDates == null &&
-            !(availability != null && availability?.available == false)) ...[
-          const SizedBox(height: 14),
-          _MessageBox(message: errorMessage!, isError: true),
-        ],
-        if (successMessage != null && !canContinue) ...[
-          const SizedBox(height: 14),
-          _MessageBox(message: successMessage!, isError: false),
-        ],
-        const SizedBox(height: 18),
-        if (canPay)
-          ElevatedButton(
-            onPressed: isBusy ? null : onSubmit,
-            child: isSubmitting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.card,
-                    ),
-                  )
-                : const Text('Kirim Bukti Pembayaran'),
-          ),
       ],
     );
   }
@@ -917,101 +637,6 @@ class _BlockedUnitCard extends StatelessWidget {
   }
 }
 
-class _StepHeader extends StatelessWidget {
-  const _StepHeader({required this.isPaymentStep});
-
-  final bool isPaymentStep;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.grayBorder),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _StepPill(
-              label: 'Tanggal dan harga',
-              number: '1',
-              isActive: !isPaymentStep,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _StepPill(
-              label: 'Pembayaran',
-              number: '2',
-              isActive: isPaymentStep,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepPill extends StatelessWidget {
-  const _StepPill({
-    required this.label,
-    required this.number,
-    required this.isActive,
-  });
-
-  final String label;
-  final String number;
-  final bool isActive;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: isActive ? AppColors.navy : AppColors.card,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(
-          color: isActive ? AppColors.navy : AppColors.grayBorder,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              color: isActive ? AppColors.card : AppColors.background,
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                number,
-                style: TextStyle(
-                  color: isActive ? AppColors.navy : AppColors.grayMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: isActive ? AppColors.card : AppColors.grayMuted,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DateSelectionCard extends StatelessWidget {
   const _DateSelectionCard({
     required this.checkin,
@@ -1137,170 +762,6 @@ class _AvailabilityStatusCard extends StatelessWidget {
   }
 }
 
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
-    required this.jumlahMalam,
-    required this.totalTagihan,
-    required this.checkin,
-    required this.checkout,
-    this.subtotal,
-  });
-
-  final int jumlahMalam;
-  final int? totalTagihan;
-  final DateTime? checkin;
-  final DateTime? checkout;
-  final int? subtotal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.grayBorder),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ringkasan Tagihan',
-              style: TextStyle(
-                color: AppColors.grayText,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Column(
-                children: [
-                  _SummaryRow(
-                    label: 'Check-in',
-                    value: checkin == null
-                        ? '-'
-                        : formatTanggalPendek(checkin!),
-                  ),
-                  const SizedBox(height: 6),
-                  _SummaryRow(
-                    label: 'Check-out',
-                    value: checkout == null
-                        ? '-'
-                        : formatTanggalPendek(checkout!),
-                  ),
-                  const SizedBox(height: 6),
-                  _SummaryRow(
-                    label: 'Jumlah malam',
-                    value: '$jumlahMalam malam',
-                  ),
-                  if (subtotal != null) ...[
-                    const SizedBox(height: 6),
-                    _SummaryRow(
-                      label: 'Subtotal',
-                      value: formatRupiah(subtotal!),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  _SummaryRow(
-                    label: 'Total tagihan',
-                    value: totalTagihan == null
-                        ? '-'
-                        : formatRupiah(totalTagihan!),
-                    isStrong: true,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UploadProofCard extends StatelessWidget {
-  const _UploadProofCard({required this.onPressed, required this.fileName});
-
-  final VoidCallback? onPressed;
-  final String? fileName;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasFile = fileName != null && fileName!.isNotEmpty;
-
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(
-            color: hasFile ? AppColors.hijau : AppColors.grayBorder,
-            width: hasFile ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: (hasFile ? AppColors.hijau : AppColors.navy).withValues(
-                  alpha: 0.1,
-                ),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Icon(
-                hasFile
-                    ? Icons.check_circle_outline
-                    : Icons.upload_file_outlined,
-                color: hasFile ? AppColors.hijau : AppColors.navy,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    hasFile ? 'Bukti bayar dipilih' : 'Pilih Bukti Bayar',
-                    style: const TextStyle(
-                      color: AppColors.grayText,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    hasFile
-                        ? fileName!
-                        : 'Format JPG, PNG, atau WEBP. Maksimal 5 MB.',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.grayMuted,
-                      fontSize: 12,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Icon(Icons.chevron_right, color: AppColors.grayMuted),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _DateButton extends StatelessWidget {
   const _DateButton({
     required this.label,
@@ -1337,42 +798,6 @@ class _DateButton extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({
-    required this.label,
-    required this.value,
-    this.isStrong = false,
-  });
-
-  final String label;
-  final String value;
-  final bool isStrong;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(color: AppColors.grayMuted),
-          ),
-        ),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              color: isStrong ? AppColors.navy : AppColors.grayText,
-              fontWeight: isStrong ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

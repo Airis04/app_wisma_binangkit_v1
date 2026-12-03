@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:tamu_mobile/features/katalog/data/unit_repository.dart';
 import 'package:tamu_mobile/features/reservasi/data/reservation_repository.dart';
@@ -192,21 +193,22 @@ void main() {
         app(
           PriceBreakdownCard(
             price: PriceBreakdown.fromJson(priceJson(300000)),
-            totalTagihan: 300000,
+            totalTagihan: 280000,
           ),
         ),
       );
       expect(find.text('Rincian Tagihan'), findsOneWidget);
       expect(find.text('Subtotal'), findsOneWidget);
       expect(find.textContaining('Libur Uji'), findsNothing);
-      await tester.tap(find.text('Lihat rincian tarif per malam'));
+      await tester.tap(find.text('Tarif per malam'));
       await tester.pumpAndSettle();
       expect(
         find.text(formatTanggalPendek(DateTime(2030, 6, 10))),
         findsOneWidget,
       );
       expect(find.textContaining('Libur Uji'), findsOneWidget);
-      expect(find.text(formatRupiah(300000)), findsNWidgets(2));
+      expect(find.text(formatRupiah(300000)), findsOneWidget);
+      expect(find.text(formatRupiah(280000)), findsOneWidget);
     },
   );
   testWidgets(
@@ -279,11 +281,11 @@ void main() {
         final semantics = tester.ensureSemantics();
         await tester.pump();
         expect(
-          find.bySemanticsLabel(RegExp('Lihat rincian tarif per malam')),
+          find.bySemanticsLabel(RegExp('Tarif per malam')),
           findsOneWidget,
         );
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        await tester.tap(find.text('Lihat rincian tarif per malam'));
+        await tester.tap(find.text('Tarif per malam'));
         await tester.pumpAndSettle();
         final last = find.text(
           formatTanggalPendek(DateUtils.addDaysToDate(start, nights - 1)),
@@ -311,11 +313,32 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repository = ChangedPriceRepository();
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const ReservasiPage(idUnit: 'UNT-000001'),
+          ),
+          GoRoute(
+            path: '/riwayat/:id',
+            builder: (_, state) => DetailRiwayatPage(
+              idReservasi: state.pathParameters['id']!,
+              initialReservation: state.extra as ReservationMobile,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             reservationRepositoryProvider.overrideWithValue(repository),
             myReservationsProvider.overrideWith((ref) async => const []),
+            reservationDetailProvider('RES-000001').overrideWith(
+              (ref) async => ReservationMobile.fromJson(
+                reservationJson(price: priceJson(300000)),
+              ),
+            ),
             unitDetailProvider('UNT-000001').overrideWith(
               (ref) async => const UnitHomestay(
                 idUnit: 'UNT-000001',
@@ -336,7 +359,12 @@ void main() {
               ),
             ),
           ],
-          child: app(const ReservasiPage(idUnit: 'UNT-000001')),
+          child: MaterialApp.router(
+            locale: const Locale('id', 'ID'),
+            supportedLocales: const [Locale('id', 'ID')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -366,7 +394,7 @@ void main() {
         -250,
       );
       expect(find.text('Tarif berubah'), findsOneWidget);
-      expect(find.text('Lihat rincian tarif per malam'), findsOneWidget);
+      expect(find.text('Tarif per malam'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Setujui harga terbaru dan konfirmasi'),
         250,

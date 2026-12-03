@@ -1,10 +1,32 @@
 # UX reservasi Android: P1, P2, dan pesanan aktif
 
-Diperbarui 26 November 2026. Tiga P1 diimplementasikan 25 November; pengingat
+Diperbarui 27 November 2026. Tiga P1 diimplementasikan 25 November; pengingat
 ringkas dan dua P2 diselesaikan 26 November. Konteks produk:
 [PRODUCT.md](../PRODUCT.md) dan [Android](../tamu_mobile/PRODUCT.md).
 
 ## Perilaku saat ini
+
+### Navigasi detail pesanan
+
+Detail pesanan berada pada root Navigator sehingga dapat dibuka dari katalog,
+Riwayat maupun formulir Pesan Unit tanpa menumpuk ShellRoute yang sama. Detail
+tampil penuh dengan Back; tab tersedia kembali setelah Back. Formulir/daftar
+asal dipertahankan, ID dan tenggat tetap. Router tidak dibuat ulang oleh update
+profil; logout/login tetap memperbarui redirect. Reproduksi assertion, regresi
+dan uji HP ada pada [PERBAIKAN_NAVIGASI_ANDROID.md](PERBAIKAN_NAVIGASI_ANDROID.md).
+
+### Lanjutan pembayaran Tahap 2B
+
+P1/P2 dan pengingat ringkas tetap dipertahankan. Bila Midtrans sandbox diaktifkan
+serta dikonfigurasi, Kelola pembayaran membuka detail ID yang sama untuk memilih
+manual atau otomatis. Jalur yang tersimpan tidak ditukar saat hasil belum pasti.
+Snap dibuka melalui browser; kembali/resume membaca status backend, bukan
+parameter redirect. Lunas/review tidak menawarkan pembayaran ulang.
+
+Flag otomatis default false; uji manual P1 di bawah tetap berlaku pada jalur
+manual. Untuk kombinasi pembayaran otomatis, setup isolasi, webhook internet,
+simulator VA dan batas bukti perangkat, ikuti
+[TAHAP_2B_PEMBAYARAN.md](TAHAP_2B_PEMBAYARAN.md).
 
 ### Katalog dan Riwayat
 

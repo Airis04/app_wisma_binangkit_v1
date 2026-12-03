@@ -258,7 +258,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
                     variant="outline"
                     className="shrink-0 border-white/30 bg-white/10 text-white"
                   >
-                    {activeEvent.status_pesanan}
+                    {activeEvent.status_pesanan === "Selesai" ? "Terkonfirmasi" : activeEvent.status_pesanan}
                   </Badge>
                 </div>
               </div>

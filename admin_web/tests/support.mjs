@@ -10,7 +10,7 @@ import { config } from 'dotenv';
 
 config({ quiet: true });
 
-export async function createEnvironment({ production = false, developmentArgs = ['--webpack'], bindHost = '127.0.0.1' } = {}) {
+export async function createEnvironment({ production = false, developmentArgs = ['--webpack'], bindHost = '127.0.0.1', envOverrides = {}, portOverride } = {}) {
   const source = new URL(process.env.DATABASE_URL);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(source.hostname)) {
     throw new Error('Pengujian hanya diizinkan melalui PostgreSQL lokal.');
@@ -59,8 +59,16 @@ export async function createEnvironment({ production = false, developmentArgs = 
     await pool.query('INSERT INTO units(id_unit,nama_unit,kategori,harga_per_malam,kapasitas,fasilitas) VALUES($1,$2,$3,$4,$5,$6)',
       [`UNT-90000${i}`, `Unit Uji ${i}`, 'Kamar Luar', 200000, 2, 'WiFi']);
   }
-  const port = production ? 3107 : 3108;
-  const distDir = '.next-pp-test';
+  const port = portOverride ?? (production ? 3107 : 3108);
+  const distDir = process.env.WISMA_TEST_DIST_DIR ?? '.next-pp-test';
+  let testTsconfig;
+  if (distDir.startsWith('.tmp/')) {
+    // Isolasi cache dan perubahan tsconfig otomatis Next dari server sandbox pengguna.
+    if (!/^\.tmp\/next-[a-z-]+$/.test(distDir)) throw new Error('Direktori build uji tidak valid');
+    await mkdir('.tmp', { recursive: true });
+    testTsconfig = `${distDir}-tsconfig.json`;
+    await writeFile(testTsconfig, JSON.stringify({ extends: '../tsconfig.json', compilerOptions: { baseUrl: '..', paths: { '@/*': ['./*'] } } }));
+  }
   const env = {
     ...process.env, DATABASE_URL: testUrl.toString(),
     AUTH_SECRET: randomBytes(32).toString('hex'), MOBILE_JWT_SECRET: randomBytes(32).toString('hex'),
@@ -68,6 +76,9 @@ export async function createEnvironment({ production = false, developmentArgs = 
     PRIVATE_STORAGE_DIR: path.join(root, 'private'),
     PASSWORD_RESET_DELIVERY: 'file', NEXT_TELEMETRY_DISABLED: '1',
     WISMA_TEST_DIST_DIR: distDir,
+    ...(testTsconfig ? { WISMA_TEST_TSCONFIG: testTsconfig } : {}),
+    MIDTRANS_ENABLED: 'false', MIDTRANS_SERVER_KEY: '', MIDTRANS_SIGNATURE_SECRET_KEY: '', MIDTRANS_ENVIRONMENT: 'sandbox',
+    ...envOverrides,
   };
   server = spawn(process.execPath, ['node_modules/next/dist/bin/next', ...(production ? ['start'] : ['dev', ...developmentArgs]), '--hostname', bindHost, '--port', String(port)], {
     cwd: process.cwd(), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],

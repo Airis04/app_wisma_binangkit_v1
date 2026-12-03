@@ -1,4 +1,6 @@
 import { CreditCard, Eye, Smartphone } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 import prisma from "@/lib/prisma";
 import FormPengaturanPembayaran from "./_components/form-pengaturan-pembayaran";
@@ -21,6 +23,7 @@ export default async function PembayaranPage() {
 
   return (
     <div className="space-y-6">
+      <Button variant="outline" asChild><Link href="/pembayaran/transaksi">Pantau transaksi pembayaran</Link></Button>
       <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <div>
           <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#1E3A8A]">

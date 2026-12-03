@@ -9,6 +9,7 @@ class PriceBreakdownCard extends StatefulWidget {
     this.previousPrice,
     this.showTotals = true,
     this.embedded = false,
+    this.showHeading = true,
     super.key,
   });
   final PriceBreakdown? price;
@@ -16,6 +17,7 @@ class PriceBreakdownCard extends StatefulWidget {
   final PriceBreakdown? previousPrice;
   final bool showTotals;
   final bool embedded;
+  final bool showHeading;
 
   @override
   State<PriceBreakdownCard> createState() => _PriceBreakdownCardState();
@@ -43,11 +45,13 @@ class _PriceBreakdownCardState extends State<PriceBreakdownCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Rincian Tagihan',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
+          if (widget.showHeading) ...[
+            Text(
+              'Rincian Tagihan',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+          ],
           if (data == null)
             const Text(
               'Rincian tarif per malam tidak tersedia untuk pesanan lama. Total mengikuti tagihan saat pemesanan.',
@@ -72,7 +76,7 @@ class _PriceBreakdownCardState extends State<PriceBreakdownCard> {
               title: Text(
                 _expanded
                     ? 'Sembunyikan rincian tarif per malam'
-                    : 'Lihat rincian tarif per malam',
+                    : 'Tarif per malam',
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               onExpansionChanged: (expanded) =>
@@ -86,7 +90,7 @@ class _PriceBreakdownCardState extends State<PriceBreakdownCard> {
                   _NightPriceLine(line: line),
               ],
             ),
-            if (widget.showTotals) ...[
+            if (widget.showTotals && data.subtotal != widget.totalTagihan) ...[
               const Divider(),
               _AmountRow(label: 'Subtotal', amount: data.subtotal),
             ],
@@ -109,6 +113,7 @@ class _NightPriceLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final nightlyRate = formatRupiah(line.tarif).replaceFirst(' ', '\u00a0');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Align(
@@ -128,7 +133,7 @@ class _NightPriceLine extends StatelessWidget {
               Text('Sebelumnya ${formatRupiah(previous!.tarif)} / malam'),
               Text('Terbaru ${formatRupiah(line.tarif)} / malam'),
             ] else
-              Text('${line.namaTarif} · ${formatRupiah(line.tarif)} / malam'),
+              Text('${line.namaTarif} · $nightlyRate / malam'),
             if (line.subtotal != line.tarif)
               Text('Subtotal malam: ${formatRupiah(line.subtotal)}'),
           ],

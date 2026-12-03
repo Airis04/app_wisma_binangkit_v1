@@ -1,11 +1,12 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../config/theme.dart';
-import '../../../shared/utils/format.dart';
 import '../data/unit_repository.dart';
+import 'unit_widgets.dart';
 
 class DetailUnitPage extends ConsumerWidget {
   const DetailUnitPage({required this.idUnit, super.key});
@@ -15,76 +16,48 @@ class DetailUnitPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unit = ref.watch(unitDetailProvider(idUnit));
+    final inset = math.max(
+      AppSpacing.page,
+      (MediaQuery.sizeOf(context).width - 560) / 2,
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Unit')),
       body: unit.when(
         skipError: unit.hasValue,
         data: (data) => RefreshIndicator(
-          onRefresh: () => ref.refresh(unitDetailProvider(idUnit).future),
-          child: _DetailContent(unit: data),
+          onRefresh: () async {
+            try {
+              ref.invalidate(unitDetailProvider(idUnit));
+              await ref.read(unitDetailProvider(idUnit).future);
+            } catch (_) {
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Gagal memuat ulang. Coba lagi.')),
+              );
+            }
+          },
+          child: _DetailContent(unit: data, inset: inset),
         ),
-        error: (error, _) => _ErrorState(
-          onRetry: () => ref.invalidate(unitDetailProvider(idUnit)),
+        error: (_, _) => SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: UnitMessage(
+            icon: Icons.cloud_off_outlined,
+            title: 'Gagal memuat detail unit.',
+            message: 'Periksa koneksi internet, lalu muat ulang.',
+            onRetry: () => ref.invalidate(unitDetailProvider(idUnit)),
+            isError: true,
+          ),
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const LinearProgressIndicator(semanticsLabel: 'Memuat detail unit'),
       ),
       bottomNavigationBar: unit.maybeWhen(
         skipError: unit.hasValue,
-        data: (data) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: AppColors.grayBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Mulai dari',
-                          style: TextStyle(
-                            color: AppColors.grayMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                        Text(
-                          'Dasar ${formatRupiah(data.hargaPerMalam)} / malam',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.navy,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: data.bisaDipesan
-                        ? () => context.push('/unit/${data.idUnit}/pesan')
-                        : null,
-                    child: Text(data.bisaDipesan ? 'Pesan' : 'Tidak Bisa'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        data: (data) => _BookingBar(
+          unit: data,
+          inset: inset,
+          onBook: () => context.push('/unit/${data.idUnit}/pesan'),
         ),
         orElse: () => null,
       ),
@@ -93,444 +66,199 @@ class DetailUnitPage extends ConsumerWidget {
 }
 
 class _DetailContent extends StatelessWidget {
-  const _DetailContent({required this.unit});
+  const _DetailContent({required this.unit, required this.inset});
 
   final UnitHomestay unit;
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hint = switch (unit.statusUnit) {
+      'Perawatan' => 'Unit ini sedang dalam perawatan.',
+      'Terisi' => 'Anda masih bisa memilih tanggal lain.',
+      _ => 'Pilih tanggal untuk melihat ketersediaan dan total biaya menginap.',
+    };
     final photos = unit.fotos.isNotEmpty
         ? unit.fotos.map((foto) => foto.imageUrl).toList()
-        : [if (unit.coverUrl != null) unit.coverUrl!];
+        : [if (unit.coverUrl case final url?) url];
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: AspectRatio(
-              aspectRatio: 16 / 10,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  photos.isEmpty
-                      ? const ColoredBox(
-                          color: AppColors.card,
-                          child: Icon(
-                            Icons.home_work_outlined,
-                            color: AppColors.grayMuted,
-                            size: 54,
-                          ),
-                        )
-                      : PageView.builder(
-                          itemCount: photos.length,
-                          itemBuilder: (context, index) {
-                            return CachedNetworkImage(
-                              imageUrl: photos[index],
-                              fit: BoxFit.cover,
-                              placeholder: (context, url) => const Center(
-                                child: CircularProgressIndicator(),
-                              ),
-                              errorWidget: (context, url, error) => const Icon(
-                                Icons.broken_image_outlined,
-                                color: AppColors.grayMuted,
-                              ),
-                            );
-                          },
-                        ),
-                  Positioned(
-                    left: 12,
-                    bottom: 12,
-                    child: _StatusBadge(status: unit.statusUnit),
-                  ),
-                  if (photos.length > 1)
-                    Positioned(
-                      right: 12,
-                      bottom: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.52),
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.photo_library_outlined,
-                              color: AppColors.card,
-                              size: 15,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${photos.length} foto',
-                              style: const TextStyle(
-                                color: AppColors.card,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+        _UnitGallery(name: unit.namaUnit, photos: photos),
+        const SizedBox(height: 20),
+        Semantics(
+          header: true,
+          child: Text(unit.namaUnit, style: theme.textTheme.headlineSmall),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '${unit.kategori} · Kapasitas ${unit.kapasitas} orang',
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: scheme.onSurfaceVariant,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: UnitStatusLabel(status: unit.statusUnit),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          hint,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 20),
+        const Divider(height: 1),
+        const SizedBox(height: 20),
+        Semantics(
+          header: true,
+          child: Text('Fasilitas', style: theme.textTheme.titleLarge),
+        ),
+        const SizedBox(height: 10),
+        if (unit.fasilitas.isEmpty)
+          Text(
+            'Fasilitas belum dicatat.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      unit.namaUnit,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.grayText,
-                      ),
-                    ),
+              for (final item in unit.fasilitas)
+                Chip(
+                  label: Text(item),
+                  backgroundColor: scheme.surfaceContainerLow,
+                  side: BorderSide(color: scheme.outlineVariant),
+                  avatar: Icon(
+                    Icons.check,
+                    size: 18,
+                    color: scheme.onSecondaryContainer,
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _FactPill(
-                    icon: Icons.home_work_outlined,
-                    label: unit.kategori,
-                  ),
-                  _FactPill(
-                    icon: Icons.people_outline,
-                    label: 'Kapasitas ${unit.kapasitas} orang',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Tarif dasar ${formatRupiah(unit.hargaPerMalam)} / malam',
-                style: const TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _BookingHintCard(status: unit.statusUnit),
-              if (unit.statusUnit == 'Perawatan') ...[
-                const SizedBox(height: 16),
-                const _StatusInfoCard(
-                  icon: Icons.build_circle_outlined,
-                  title: 'Unit sedang perawatan',
-                  message:
-                      'Unit ini sementara tidak bisa dipesan karena sedang ada perawatan. Silakan pilih unit lain yang tersedia.',
-                  isError: true,
-                ),
-              ] else if (unit.statusUnit == 'Terisi') ...[
-                const SizedBox(height: 16),
-                const _StatusInfoCard(
-                  icon: Icons.event_busy_outlined,
-                  title: 'Unit terisi hari ini',
-                  message:
-                      'Unit ini sedang terisi untuk tanggal hari ini. Kamu tetap bisa menekan Pesan Unit Ini untuk memilih tanggal lain.',
-                  isError: false,
-                ),
-              ],
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Fasilitas',
-                      style: TextStyle(
-                        color: AppColors.grayText,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${unit.fasilitas.length} fasilitas',
-                    style: const TextStyle(
-                      color: AppColors.grayMuted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (unit.fasilitas.isEmpty)
-                const Text(
-                  'Fasilitas belum dicatat.',
-                  style: TextStyle(color: AppColors.grayMuted),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: unit.fasilitas
-                      .map(
-                        (item) => Chip(
-                          label: Text(item),
-                          avatar: const Icon(
-                            Icons.check_circle_outline,
-                            size: 18,
-                            color: AppColors.hijau,
-                          ),
-                          side: BorderSide(
-                            color: AppColors.hijau.withValues(alpha: 0.25),
-                          ),
-                          backgroundColor: AppColors.hijau.withValues(
-                            alpha: 0.08,
-                          ),
-                        ),
-                      )
-                      .toList(),
                 ),
             ],
           ),
-        ),
       ],
     );
   }
 }
 
-class _FactPill extends StatelessWidget {
-  const _FactPill({required this.icon, required this.label});
+class _UnitGallery extends StatefulWidget {
+  const _UnitGallery({required this.name, required this.photos});
 
-  final IconData icon;
-  final String label;
+  final String name;
+  final List<String> photos;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: AppColors.grayBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: AppColors.navy, size: 16),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.grayText,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  State<_UnitGallery> createState() => _UnitGalleryState();
 }
 
-class _BookingHintCard extends StatelessWidget {
-  const _BookingHintCard({required this.status});
-
-  final String status;
+class _UnitGalleryState extends State<_UnitGallery> {
+  int _page = 0;
 
   @override
   Widget build(BuildContext context) {
-    final isMaintenance = status == 'Perawatan';
-    final isOccupied = status == 'Terisi';
-
-    final icon = isMaintenance
-        ? Icons.build_circle_outlined
-        : isOccupied
-        ? Icons.event_available_outlined
-        : Icons.calendar_month_outlined;
-    final title = isMaintenance
-        ? 'Tidak tersedia untuk dipesan'
-        : isOccupied
-        ? 'Pilih tanggal lain yang tersedia'
-        : 'Cek tanggal sebelum membayar';
-    final message = isMaintenance
-        ? 'Admin menandai unit ini sedang perawatan.'
-        : isOccupied
-        ? 'Unit sedang terisi hari ini, tetapi tanggal lain masih bisa dicek.'
-        : 'Tanggal akan dicek dulu agar tidak terjadi double booking.';
-    final color = isMaintenance ? AppColors.merah : AppColors.navy;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: const TextStyle(
-                    color: AppColors.grayMuted,
-                    height: 1.35,
+    final photos = widget.photos;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: 16 / 10,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: photos.length < 2
+                ? UnitPhoto(
+                    url: photos.firstOrNull,
+                    label: 'Foto ${widget.name}',
+                  )
+                : PageView.builder(
+                    itemCount: photos.length,
+                    onPageChanged: (page) => setState(() => _page = page),
+                    itemBuilder: (context, index) => UnitPhoto(
+                      url: photos[index],
+                      label:
+                          'Foto ${index + 1} dari ${photos.length} untuk ${widget.name}',
+                    ),
                   ),
-                ),
-              ],
+          ),
+        ),
+        if (photos.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Foto ${(_page + 1).clamp(1, photos.length)} dari ${photos.length}',
+              textAlign: TextAlign.end,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }
 
-class _StatusInfoCard extends StatelessWidget {
-  const _StatusInfoCard({
-    required this.icon,
-    required this.title,
-    required this.message,
-    required this.isError,
+class _BookingBar extends StatelessWidget {
+  const _BookingBar({
+    required this.unit,
+    required this.inset,
+    required this.onBook,
   });
 
-  final IconData icon;
-  final String title;
-  final String message;
-  final bool isError;
+  final UnitHomestay unit;
+  final double inset;
+  final VoidCallback onBook;
 
   @override
   Widget build(BuildContext context) {
-    final color = isError ? AppColors.merah : AppColors.navy;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: const TextStyle(color: AppColors.grayMuted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (status) {
-      'Tersedia' => AppColors.hijau,
-      'Terisi' => AppColors.merah,
-      'Perawatan' => AppColors.merah,
-      _ => AppColors.grayMuted,
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
+    final scheme = Theme.of(context).colorScheme;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final rate = UnitRate(amount: unit.hargaPerMalam);
+    final button = FilledButton(
+      onPressed: unit.bisaDipesan ? onBook : null,
       child: Text(
-        status,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
+        unit.bisaDipesan ? 'Pilih tanggal' : 'Tidak dapat dipesan',
+        textAlign: TextAlign.center,
       ),
     );
-  }
-}
 
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.grayBorder),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: AppColors.merah, size: 38),
-              const SizedBox(height: 12),
-              const Text(
-                'Gagal memuat detail unit.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.grayText,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Periksa koneksi lalu coba muat ulang.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.grayMuted),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: onRetry,
-                child: const Text('Coba Lagi'),
-              ),
-            ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (largeText ||
+                  constraints.maxWidth < 280 ||
+                  !unit.bisaDipesan) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [rate, const SizedBox(height: 8), button],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: rate),
+                  const SizedBox(width: 12),
+                  button,
+                ],
+              );
+            },
           ),
         ),
       ),

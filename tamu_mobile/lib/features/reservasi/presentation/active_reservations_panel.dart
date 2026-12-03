@@ -8,11 +8,12 @@ import '../data/reservation_repository.dart';
 Future<void> openReservation(
   BuildContext context,
   WidgetRef ref,
-  String id,
-) async {
+  String id, {
+  ReservationMobile? initialReservation,
+}) async {
   ref.invalidate(reservationDetailProvider(id));
   ref.invalidate(paymentSettingProvider);
-  await context.push<void>('/riwayat/$id');
+  await context.push<void>('/riwayat/$id', extra: initialReservation);
   if (context.mounted && !ref.read(myReservationsProvider).isLoading) {
     ref.invalidate(myReservationsProvider);
   }
@@ -37,7 +38,11 @@ class CatalogReservationReminder extends ConsumerWidget {
     final order = orders.single;
     final canPay = canContinuePayment(order, now);
     return _ReminderSurface(
-      title: canPay ? 'Pembayaran belum selesai' : 'Bukti sedang diperiksa',
+      title: order.payment?.needsReview == true
+          ? 'Pembayaran perlu diperiksa'
+          : canPay
+          ? 'Pembayaran belum selesai'
+          : 'Bukti sedang diperiksa',
       detail: order.namaUnit ?? order.idUnit,
       supporting: canPay
           ? 'Batas ${formatTenggatPembayaran(order.batasPembayaran!)}'
@@ -67,7 +72,9 @@ class PreviousReservationReminder extends ConsumerWidget {
     );
     final review = reservation.statusPesanan == 'Menunggu Konfirmasi';
     return _ReminderSurface(
-      title: review
+      title: reservation.payment?.needsReview == true
+          ? 'Pembayaran perlu diperiksa'
+          : review
           ? 'Bukti sedang diperiksa'
           : canPay
           ? (matchesDates
@@ -113,11 +120,17 @@ class _ReminderSurface extends StatelessWidget {
         Text(
           title,
           style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.onSurface,
             fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 4),
-        Text(detail),
+        Text(
+          detail,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
         if (supporting != null)
           Text(supporting!, style: theme.textTheme.bodyMedium),
         if (note != null) ...[const SizedBox(height: 6), Text(note!)],
@@ -140,7 +153,7 @@ class _ReminderSurface extends StatelessWidget {
         container: true,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
+            color: theme.colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
@@ -185,61 +198,6 @@ class HistoryPaymentIcon extends ConsumerWidget {
         child: Icon(
           selected ? Icons.receipt_long : Icons.receipt_long_outlined,
           color: selected ? Theme.of(context).colorScheme.primary : null,
-        ),
-      ),
-    );
-  }
-}
-
-class ReservationSummary extends ConsumerWidget {
-  const ReservationSummary({required this.reservation, super.key});
-  final ReservationMobile reservation;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final canPay = canContinuePayment(
-      reservation,
-      ref.watch(reservationMomentProvider),
-    );
-    final review = reservation.statusPesanan == 'Menunggu Konfirmasi';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              reservation.namaUnit ?? reservation.idUnit,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${formatTanggalPendek(reservation.tglCheckin)} sampai ${formatTanggalPendek(reservation.tglCheckout)}, ${reservation.jumlahMalam} malam',
-            ),
-            const SizedBox(height: 8),
-            Text('Nomor pesanan: ${reservation.idReservasi}'),
-            Text('Status: ${reservation.statusPesanan}'),
-            const SizedBox(height: 8),
-            if (reservation.rincianHarga case final price?)
-              Text('Subtotal: ${formatRupiah(price.subtotal)}'),
-            Text(
-              'Total tagihan: ${formatRupiah(reservation.totalTagihan)}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (canPay) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Batas pembayaran: ${formatTenggatPembayaran(reservation.batasPembayaran!)}',
-              ),
-            ] else if (review) ...[
-              const SizedBox(height: 8),
-              const Text('Bukti sedang diperiksa'),
-            ] else if (reservation.statusPesanan == 'Menunggu Pembayaran') ...[
-              const SizedBox(height: 8),
-              const Text(
-                'Batas pembayaran belum tersedia atau telah lewat. Muat ulang status pesanan.',
-              ),
-            ],
-          ],
         ),
       ),
     );

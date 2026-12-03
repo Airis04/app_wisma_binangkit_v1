@@ -8,13 +8,51 @@ import '../../../shared/widgets/price_breakdown_card.dart';
 import '../../reservasi/data/reservation_repository.dart';
 import '../../reservasi/data/reservation_inbox.dart';
 import '../../reservasi/presentation/active_reservations_panel.dart';
+import 'order_status_label.dart';
 
-class RiwayatPage extends ConsumerWidget {
-  const RiwayatPage({this.onlyActive = false, super.key});
+class PaymentHistoryNotice {
+  const PaymentHistoryNotice(this.message);
+
+  final String message;
+}
+
+class RiwayatPage extends ConsumerStatefulWidget {
+  const RiwayatPage({this.onlyActive = false, this.notice, super.key});
   final bool onlyActive;
+  final PaymentHistoryNotice? notice;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RiwayatPage> createState() => _RiwayatPageState();
+}
+
+class _RiwayatPageState extends ConsumerState<RiwayatPage> {
+  bool get onlyActive => widget.onlyActive;
+
+  @override
+  void initState() {
+    super.initState();
+    _showNotice();
+  }
+
+  @override
+  void didUpdateWidget(covariant RiwayatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.notice != oldWidget.notice) _showNotice();
+  }
+
+  void _showNotice() {
+    final notice = widget.notice;
+    if (notice == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.notice != notice) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(SnackBar(content: Text(notice.message)));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final reservations = ref.watch(reservationFeedProvider);
     final now = ref.watch(reservationMomentProvider);
 
@@ -44,7 +82,7 @@ class RiwayatPage extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () => ref.refresh(myReservationsProvider.future),
             child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return Column(
@@ -94,96 +132,35 @@ class _HistoryHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(reservationMomentProvider);
-    final menunggu = reservations
-        .where((item) => requiresReservationAction(item, now))
+    final theme = Theme.of(context);
+    final pending = reservations
+        .where((order) => requiresReservationAction(order, now))
         .length;
-    final selesai = reservations
-        .where((item) => item.statusPesanan == 'Selesai')
+    final confirmed = reservations
+        .where((order) => order.statusPesanan == 'Selesai')
         .length;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.navy,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navy.withValues(alpha: 0.16),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Pantau Pesanan Anda',
-            style: TextStyle(
-              color: AppColors.card,
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-            ),
+          Text(
+            '${reservations.length} pesanan',
+            style: theme.textTheme.titleLarge,
           ),
           const SizedBox(height: 6),
-          Text(
-            'Status pesanan diperbarui otomatis setelah admin melakukan verifikasi.',
-            style: TextStyle(
-              color: AppColors.card.withValues(alpha: 0.84),
-              height: 1.4,
+          DefaultTextStyle(
+            style: theme.textTheme.bodyMedium!.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _HeaderPill(
-                icon: Icons.receipt_long_outlined,
-                label: '${reservations.length} pesanan',
-              ),
-              _HeaderPill(
-                icon: Icons.hourglass_top_outlined,
-                label: '$menunggu menunggu',
-              ),
-              _HeaderPill(
-                icon: Icons.check_circle_outline,
-                label: '$selesai selesai',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeaderPill extends StatelessWidget {
-  const _HeaderPill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: AppColors.card.withValues(alpha: 0.13),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: AppColors.card.withValues(alpha: 0.16)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: AppColors.card),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.card,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text('$pending perlu perhatian'),
+                Text('$confirmed terkonfirmasi'),
+              ],
             ),
           ),
         ],
@@ -201,37 +178,29 @@ class _ReservationCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(reservationMomentProvider);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final canPay = canContinuePayment(reservation, now);
     return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.grayBorder),
-      ),
       child: InkWell(
         onTap: onOpen,
+        canRequestFocus: false,
+        excludeFromSemantics: true,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      reservation.namaUnit ?? reservation.idUnit,
-                      style: const TextStyle(
-                        color: AppColors.grayText,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                reservation.namaUnit ?? reservation.idUnit,
+                style: theme.textTheme.titleMedium,
               ),
-              const SizedBox(height: 6),
-              _StatusBadge(status: reservation.statusPesanan),
+              const SizedBox(height: 8),
+              OrderStatusLabel(
+                status: reservation.statusPesanan,
+                label: reservation.statusDisplay,
+              ),
               if (reservation.kategoriUnit != null) ...[
                 const SizedBox(height: 4),
                 Row(
@@ -255,7 +224,7 @@ class _ReservationCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.background,
+                  color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
                 child: Column(
@@ -286,72 +255,32 @@ class _ReservationCard extends ConsumerWidget {
                 showTotals: false,
                 embedded: true,
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      reservation.statusPesanan == 'Menunggu Pembayaran' &&
-                              !canPay
-                          ? 'Batas pembayaran belum tersedia atau telah lewat.'
-                          : _statusHint(reservation.statusPesanan),
-                      style: const TextStyle(
-                        color: AppColors.grayMuted,
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(
-                    Icons.arrow_forward_ios,
-                    color: AppColors.grayMuted,
-                    size: 14,
-                  ),
-                ],
+              Text(
+                reservation.payment?.needsReview == true
+                    ? 'Pembayaran perlu diperiksa admin. Jangan membayar ulang.'
+                    : reservation.statusPesanan == 'Menunggu Pembayaran' &&
+                          !canPay
+                    ? 'Batas pembayaran belum tersedia atau telah lewat.'
+                    : reservation.statusPesanan == 'Menunggu Pembayaran' &&
+                          reservation.payment?.channel == 'MIDTRANS'
+                    ? 'Periksa status pembayaran Midtrans pada detail pesanan.'
+                    : _statusHint(reservation.statusPesanan),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: onOpen,
-                  child: Text(canPay ? 'Lanjutkan pembayaran' : 'Lihat detail'),
+                  child: Text(
+                    canPay ? 'Lanjutkan pembayaran' : 'Lihat detail',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (status) {
-      'Selesai' => AppColors.hijau,
-      'Batal' => AppColors.merah,
-      'Menunggu Konfirmasi' => AppColors.biruTerang,
-      _ => AppColors.navy,
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        status,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
         ),
       ),
     );

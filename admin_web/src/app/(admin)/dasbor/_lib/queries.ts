@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { proofUrl } from "@/lib/private-storage";
 import { readStoredPrice, type PriceSnapshot } from "@/lib/price-breakdown";
+import { getPaymentIncome } from "@/lib/payment-ledger";
 
 export type DasborSummary = {
   pemasukan: number;
@@ -66,14 +67,8 @@ export async function getDasborSummary(
   const monthStart = startDate ?? startOfMonth(now);
   const rangeEnd = endDate ? startOfNextDay(endDate) : startOfNextMonth(now);
 
-  const [pemasukanAgg, pengeluaranAgg] = await Promise.all([
-    prisma.reservation.aggregate({
-      _sum: { total_tagihan: true },
-      where: {
-        status_pesanan: "Selesai",
-        tgl_checkout: { gte: monthStart, lt: rangeEnd },
-      },
-    }),
+  const [pemasukan, pengeluaranAgg] = await Promise.all([
+    getPaymentIncome(monthStart, rangeEnd),
     prisma.operationalCost.aggregate({
       _sum: { total_pengeluaran: true },
       where: {
@@ -82,7 +77,6 @@ export async function getDasborSummary(
     }),
   ]);
 
-  const pemasukan = pemasukanAgg._sum.total_tagihan ?? 0;
   const pengeluaran = pengeluaranAgg._sum.total_pengeluaran ?? 0;
 
   return {
@@ -101,14 +95,8 @@ export async function getTrenLaba(): Promise<TrenLabaPoint[]> {
     const monthStart = startOfMonth(targetMonth);
     const nextMonthStart = startOfNextMonth(targetMonth);
 
-    const [pemasukanAgg, pengeluaranAgg] = await Promise.all([
-      prisma.reservation.aggregate({
-        _sum: { total_tagihan: true },
-        where: {
-          status_pesanan: "Selesai",
-          tgl_checkout: { gte: monthStart, lt: nextMonthStart },
-        },
-      }),
+    const [pemasukan, pengeluaranAgg] = await Promise.all([
+      getPaymentIncome(monthStart, nextMonthStart),
       prisma.operationalCost.aggregate({
         _sum: { total_pengeluaran: true },
         where: {
@@ -117,7 +105,6 @@ export async function getTrenLaba(): Promise<TrenLabaPoint[]> {
       }),
     ]);
 
-    const pemasukan = pemasukanAgg._sum.total_tagihan ?? 0;
     const pengeluaran = pengeluaranAgg._sum.total_pengeluaran ?? 0;
 
     result.push({
@@ -131,7 +118,7 @@ export async function getTrenLaba(): Promise<TrenLabaPoint[]> {
 
 export async function getReservasiPending(): Promise<ReservasiPending[]> {
   const rows = await prisma.reservation.findMany({
-    where: { status_pesanan: "Menunggu Konfirmasi" },
+    where: { status_pesanan: "Menunggu Konfirmasi", OR: [{ payment: null }, { payment: { channel: "MANUAL" } }] },
     orderBy: { created_at: "asc" },
     include: {
       user: { select: { nama_lengkap: true } },

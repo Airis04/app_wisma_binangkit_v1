@@ -17,6 +17,7 @@ export async function GET(request: Request) {
       where: { id_user: auth.user.id_user },
       orderBy: { created_at: "desc" },
       include: {
+        payment: true,
         unit: {
           select: {
             id_unit: true,
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
       },
     });
 
-    return jsonOk(reservations.map(formatReservasiMobile));
+    return jsonOk(reservations.map((r) => formatReservasiMobile(r)), { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
   } catch (err) {
     console.error("Gagal mengambil riwayat reservasi:", err);
     return jsonError("Gagal mengambil riwayat reservasi", 500);

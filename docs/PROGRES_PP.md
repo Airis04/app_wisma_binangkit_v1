@@ -1,6 +1,344 @@
 # Progres Proyek Profesional Wisma Binangkit
 
-## Status terakhir — 26 November 2026
+## Status terakhir — uji manual Tahap 2B, 3 Desember 2026
+
+Pengguna mengonfirmasi putaran uji manual pada HP Android dan web admin di sesi
+Midtrans Sandbox dengan data uji. Nginx meneruskan endpoint pembayaran melalui
+ngrok. Pemeriksaan alamat publik memberi HTTP 200 untuk halaman kembali dan HTTP
+404 untuk `/login`.
+
+| Skenario | Hasil yang dikonfirmasi pengguna |
+| --- | --- |
+| Midtrans BCA Virtual Account | Pembayaran Sandbox berhasil. Notification Log menampilkan `settlement` dengan HTTP 200 dan reservasi sudah terkonfirmasi di web admin sebelum pemeriksaan status manual. |
+| Kembali ke aplikasi | Tombol **Buka aplikasi Wisma Binangkit** membuka pesanan yang sama. Pembayaran berhasil tampil dan tombol bayar hilang. |
+| Pemasukan | Nominal Midtrans tercatat sekali pada periode tanggal checkout. Membuka ulang pesanan dan memuat ulang halaman tidak menambah pemasukan. |
+| Transfer manual | Bukti uji diunggah dan status **Bukti sedang diperiksa** tampil. Admin menyetujui bukti, reservasi terkonfirmasi, dan nominal manual tercatat sekali. |
+
+Putaran ini menggunakan Sandbox. Rollout serta transaksi produksi masih perlu
+diverifikasi. Lihat [panduan Tahap 2B](TAHAP_2B_PEMBAYARAN.md).
+
+## Pemeriksaan tautan kembali pada HP — 2 Desember 2026
+
+Waktu pemasangan pada HP menunjukkan APK pukul 15.43, sebelum build yang memuat
+handler kembali. Android melaporkan `No activity found` untuk alamat tersebut.
+Pada alur pengguna, browser mengarahkan pengguna ke Play Store dan menampilkan
+Item tidak ditemukan. Fallback Android Intent sekarang mengarah ke bagian
+petunjuk di Finish URL yang dikonfigurasi pada backend.
+
+APK dengan handler berhasil dipasang sebagai pembaruan. Android sekarang
+menemukan `PaymentReturnActivity`, dan uji intent langsung pada HP membuka
+`MainActivity` dengan `Status: ok`. Dua tes backend terkait fallback dan
+validasi Finish URL lulus. Ketukan dari browser setelah checkout belum diperiksa
+pada putaran tersebut.
+
+## Tombol buka aplikasi setelah Snap — 2 Desember 2026 (sebelumnya)
+
+Halaman kembali menampilkan **Buka aplikasi Wisma Binangkit** setelah pengguna
+menekan OK di Snap. Tautan memakai Android Intent dengan tujuan paket aplikasi
+Wisma Binangkit. APK menangani alamat tetap `wismabinangkit://payment/return`
+dan membuka tugas aplikasi seperti saat mengetuk ikon dari layar utama. Detail
+yang masih terbuka memakai refresh status saat aplikasi kembali aktif. Jika
+proses sudah ditutup Android, pengguna bisa membuka kembali pesanan dari Riwayat.
+Aplikasi terbaru disediakan sebagai cara manual jika browser memblokir tautan.
+
+Tes pembayaran backend lulus 33/33, termasuk tujuan tetap pada tombol dan halaman
+kembali dengan query manipulasi. Dua tes Flutter terkait resume lulus. Lint pada
+route dan tes lulus. APK debug berhasil dibangun dan manifest di dalamnya memuat
+handler browser untuk path yang tepat. Tampilan diperiksa pada 320×640 dan 390×844.
+Kebijakan tool menolak perintah pemasangan APK dan pembukaan browser pada HP.
+Perilaku ketukan di perangkat masih menunggu pengujian manual. Cara uji ada di
+[panduan alur kembali](ALUR_KEMBALI_MIDTRANS.md).
+
+## Alur kembali Snap — 27 November 2026 (sebelumnya)
+
+Checkout lama tidak mengirim callbacks.finish sehingga mengikuti Finish URL
+dashboard/default; pada HP pengguna tujuannya example.com. Route return sudah
+ada tetapi belum dihubungkan. Transaksi Rp200.000 pada akun sintetis diperiksa
+melalui backend: PAID, reservasi Selesai (terkonfirmasi pada kontrak lama), tanpa
+needs_review. Ini bukti backend terpisah dari screenshot; tidak menganggap query
+atau tulisan Payment successful otomatis mengubah status.
+
+Backend kini mengirim callbacks.finish dari MIDTRANS_FINISH_URL, dengan fallback
+origin AUTH_URL jika variabel kosong. URL dibatasi ke route yang diimplementasikan,
+tanpa query/credential/fragment; invalid config tidak memakai placeholder. Contoh
+environment diperbarui dan file sandbox lokal diisi nonrahasia:
+`http://127.0.0.1:3109/api/payments/midtrans/return`. Credential tidak diubah.
+Gunakan alamat tersebut pada Sandbox → Snap Preference → System Settings →
+Redirection URL → Finish URL. API mengesampingkan dashboard untuk checkout baru.
+
+Halaman return memberi petunjuk Aplikasi terbaru → Wisma Binangkit → Periksa
+status. Belum ada App Link/deep link sehingga tidak menjanjikan pembukaan aplikasi
+otomatis. Halaman mengabaikan seluruh query, tidak membaca DB, dan tidak memuat
+detail reservasi. Android memakai refresh lifecycle/polling bersama pada detail
+ID sama, ditambah pesan Menunggu verifikasi pembayaran untuk PENDING. Lunas dari
+backend menghilangkan tindakan membayar ulang. Tidak ada perubahan hold, snapshot,
+idempotensi, ledger, jalur manual, dependency, atau skema.
+
+| Pemeriksaan pekerjaan ini | Hasil aktual |
+|---|---|
+| Tes pembayaran/backend | **33/33** lulus, DB sementara/provider tiruan |
+| Flutter analyze / seluruh tes | Bersih / **67/67** lulus |
+| Build web / tes build produksi | Berhasil / **13/13** lulus |
+| ESLint / TypeScript | 0 error, 3 warning foto img lama / lulus |
+| APK debug API http://127.0.0.1:3000/api | Berhasil; `tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk` |
+| Sandbox nyata terpisah Rp200.000 | Simulator BCA menampilkan Payment successful; replay sesi lunas sama lalu klik Return to merchant’s page berhasil menuju handler return aktual, tidak ke example.com |
+| HP | Terputus dari ADB sebelum uji browser return; OK, Recent Apps dan resume APK terbaru di perangkat belum diperiksa |
+
+Tes redirect palsu/berulang membuktikan HTML tidak merefleksikan parameter, payment
+row/ledger tidak berubah dan detail tetap memerlukan autentikasi. Tes Flutter
+resume PENDING → PAID menjaga ID/tenggat serta tidak membuka atau menciptakan
+checkout lagi. Driver desktop awal mencari label OK, kemudian diperbaiki mengikuti
+label Return to merchant’s page; tidak ada pembayaran tambahan untuk replay.
+
+Port/cache/DB tes terpisah dari server pengguna. Handler GET actual dipakai pada
+replay loopback 3112; route Next.js juga diuji suite HTTP. Sandbox nyata ini tidak
+membuktikan webhook internet atau launcher Android. Panduan konfigurasi dan uji
+HP: [ALUR_KEMBALI_MIDTRANS.md](ALUR_KEMBALI_MIDTRANS.md).
+
+## Credential diterima dan Snap nyata terbuka — 27 November 2026 (sebelumnya)
+
+Setelah credential diperbarui pengguna, probe menghasilkan Core HTTP 200 dengan
+JSON `status_code: "404"`, dan Snap HTTP 400 validasi. Label UNEXPECTED_RESPONSE
+pada Core berasal dari checker yang sebelumnya hanya menerima HTTP 404.
+Checker kini membaca status JSON juga, tetap menolak auth/permission dan respons
+yang tidak sesuai. `npm run test:sandbox-check` **4/4 lulus**; probe nyata kini
+exit 0. Tidak perlu menganggap HTTP 200/404 JSON sebagai penolakan credential.
+
+Verifikasi tambahan memakai backend port **3112**, database/akun sintetis serta
+cache terpisah dari sesi pengguna. Satu reservasi uji dibuat, harga snapshot
+Rp400.000 dipakai untuk Snap nyata, token/URL tersimpan dan respons API 200
+mengirim checkout kepada pemilik. Pembacaan status sebelum memilih metode serta
+aksi lanjut mempertahankan URL, payment ID, reservasi, snapshot dan tenggat awal.
+
+Halaman **Snap Sandbox nyata berhasil dimuat di Edge headless**, viewport
+420×900. Screenshot memperlihatkan label TEST, total Rp400.000, tenggat sekitar
+15 menit, serta pilihan virtual account BCA, BNI dan Permata. Hasil ini berbeda
+dari provider tiruan: layanan Midtrans asli dihubungi dan halaman checkout asli
+dibuka. Tidak ada metode dipilih, VA dibuat/dibayar, settlement, atau webhook
+yang diuji pada putaran tersebut. HP terdeteksi ADB tetapi launcher Flutter/
+browser Android belum diverifikasi pada putaran ini.
+
+Lingkungan port 3112 dan database uji milik pemeriksaan dibersihkan setelah
+selesai. Credential, URL checkout lengkap dan token tidak dicetak atau dimasukkan
+ke dokumentasi. Tidak ada reset database aplikasi atau penghapusan pesanan pengguna.
+Saat pemeriksaan akhir, sesi lama port 3109 sudah tidak berjalan dan file akun
+sesinya tidak tersedia; pemeriksaan ini tidak mengirim perintah penghentian ke
+sesi tersebut. Jalankan sesi sandbox baru dengan credential terbaru untuk uji HP.
+
+Perubahan tambahan hanya checker/helper klasifikasi, empat tes unit, package
+script dan dokumentasi. Tidak ada perubahan Flutter, dependency, atau migration
+pada putaran ini. Hasil 66 tes Flutter/build APK pada pekerjaan sebelumnya tetap
+catatan sebelumnya; tidak dijalankan ulang untuk perubahan checker Node.
+
+Rincian dan langkah berikutnya:
+[DIAGNOSIS_CHECKOUT_MIDTRANS.md](DIAGNOSIS_CHECKOUT_MIDTRANS.md).
+
+## Diagnosis awal pembukaan Snap — 27 November 2026 (sebelum credential diperbarui)
+
+Kegagalan sebelum browser berhasil ditelusuri pada lingkungan sandbox pengguna.
+Intent sudah tersimpan, tetapi token dan URL checkout belum tersedia. Credential
+lokal terisi dan environment sandbox aktif; probe langsung Snap tanpa order/nominal
+ditolak **HTTP 401**, demikian pula GET Status. Login akun sintetis pada backend
+pengguna port 3109 berhasil 200; API status milik pemilik mengembalikan HTTP aplikasi
+503 dengan `STATUS_AUTH_REJECTED`, stage `status_read`, dan HTTP provider 401.
+Backend menjangkau provider tetapi otorisasi credential yang dipakai ditolak.
+
+Tidak ada bukti bahwa webhook atau konfigurasi launcher Android menyebabkan
+kegagalan awal. Pesan lama berasal dari adapter create backend; kode lama meratakan
+error provider dan tidak menyimpan HTTP awal percobaan HP. Belum diketahui dari
+file lokal apakah nilai credential salah salin, Key Name, expired/revoked, atau
+milik environment/merchant lain. Jangan mengklaim rincian tersebut sudah terbukti.
+
+Perbaikan backend mempertahankan HTTP provider dan membedakan auth 401, izin 403,
+validasi, timeout/jaringan, respons 201 tidak sah, hasil ambigu dan gagal persist.
+Error provider tidak memakai HTTP 401 sesi tamu. Correlation ID/tahap ditambahkan
+ke log terpilih dan respons; tidak mencetak key, Authorization/JWT, payload provider,
+token atau URL checkout. Penolakan create pasti dibedakan dari UNKNOWN melalui
+status persiapan/kode gangguan tanpa menambah skema. Retry mempertahankan intent.
+
+GET Status 404 sebelum memilih metode kini **mempertahankan URL/status Snap yang
+sudah valid**, tanpa regenerasi token. Pemulihan create order sama hanya untuk
+intent tanpa URL, dengan lease/backoff, tenggat awal dan batas sisa hold yang sama.
+Hasil ambigu sebelumnya tidak berubah menjadi penolakan pasti hanya karena
+pemeriksaan berikutnya gagal. Tidak memperpanjang hold yang telah lewat.
+
+Android membedakan kegagalan API dan launcher. URL yang sudah tersedia dibuka
+langsung tanpa POST create tambahan. Launcher false/exception menawarkan
+**Coba buka lagi** pada sesi sama; exception platform disamarkan agar URL tidak
+bocor. Lanjutkan tetap tersedia pada intent otomatis yang layak dibayar setelah
+error, tanpa menawarkan jalur lain ketika hasil belum pasti. Polling bersama,
+P1/P2/router, snapshot, manual/upload dan bukti privat dipertahankan.
+
+| Pemeriksaan aktual pekerjaan ini | Hasil |
+|---|---|
+| Probe otorisasi nyata `npm run sandbox:check` | **Terhalang: Core 401, Snap 401**, exit 1; tanpa order/nominal, tidak menciptakan checkout |
+| Backend aktif port 3109 | Login sintetis 200; API status 503 / provider 401 dengan correlation ID, tidak ada checkout URL |
+| Regresi launcher gagal → retry URL sama sebelum patch UI | Gagal, membuktikan tindakan retry sebelumnya tidak tersedia |
+| `npm run test:payments` | **32/32 lulus**, provider HTTP tiruan dan DB sementara |
+| `npm run test:integration` / `test:pricing` | **10/10** / **17/17** lulus |
+| Build web terisolasi / `test:production` | Build berhasil / **13/13** lulus |
+| ESLint / TypeScript / Prisma validate | 0 error, 3 warning `<img>` lama / lulus / valid |
+| `flutter analyze --no-pub` | Bersih |
+| `flutter test --no-pub --reporter expanded` | **66/66 lulus**, termasuk regresi P1/P2/router dan empat kasus pemulihan pembayaran baru |
+| APK debug API `http://127.0.0.1:3000/api` | Berhasil; `tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk` |
+
+Tidak ada dependency/migration baru. Main tsconfig, credential, data aplikasi dan
+server sandbox pengguna dipertahankan; tidak dilakukan reset atau penghapusan
+pesanan. Pemeriksaan live menggunakan akun/DB sintetis yang sudah ada dan tidak
+menciptakan transaksi. Tes memakai cache/tsconfig `.tmp/next-checkout-tests`
+terpisah agar tidak menimpa `.next-pp-test` sesi pengguna. Isolasi pertama sempat
+gagal karena alias pada tsconfig sementara; helper diperbaiki dengan baseUrl
+eksplisit dan seluruh suite pembayaran/fondasi/harga kemudian lulus.
+
+File utama: `lib/midtrans.ts`, `lib/payment-service.ts`, `lib/payment-view.ts`,
+helper/route API pembayaran, `payment_actions.dart`, parser pembayaran/Dio,
+script `sandbox:check`, serta tes backend/Flutter. Panduan
+[DIAGNOSIS_CHECKOUT_MIDTRANS.md](DIAGNOSIS_CHECKOUT_MIDTRANS.md) memuat alur bukti,
+kode error, probe konfigurasi, pemulihan dan uji HP.
+
+**Checkout Sandbox nyata belum terbukti terbuka di HP**, karena otorisasi masih
+401. Perlu Server Key Sandbox aktif yang benar beserta izin Snap Checkout Write/
+Core API Read, lalu reload backend terencana dan uji APK. Nilai key tidak diminta
+di chat. Build/tes tiruan bukan bukti pembukaan checkout atau pembayaran nyata.
+Pengaturan webhook publik tetap tahap uji terpisah setelah checkout tersedia.
+
+## Perbaikan navigasi Android — 27 November 2026 (sebelum diagnosis Snap)
+
+Assertion `!keyReservation.contains(key)` berhasil direproduksi dengan
+`WismaBinangkitApp` dan router asli pada Flutter 3.44.4/Dart 3.12.2 serta
+go_router 14.8.1 (constraint pubspec ^14.6.2). Urutannya: katalog → detail unit →
+Pesan Unit → konfirmasi → buka detail pesanan. Root Navigator memuat shell
+katalog, dua halaman root, lalu shell yang sama lagi dengan **Page key identik**.
+Penyebab yang dibuktikan adalah perpindahan push keluar/masuk ShellRoute pada
+konfigurasi tersebut. Bukan key ID reservasi atau duplikasi key widget formulir.
+Urutan persis kejadian awal pengguna di HP belum dikonfirmasi.
+
+Route `/riwayat/:idReservasi` kini berada di root Navigator, mengikuti pola detail
+unit dan formulir. URL/ID tetap. Detail tampil penuh dengan Back; tab tersedia
+kembali setelah Back. Push tetap mempertahankan formulir/daftar sebelumnya.
+Key bawaan go_router dipertahankan, tanpa UniqueKey, penonaktifan assertion,
+penggantian seluruh push menjadi go, atau upgrade dependency.
+
+Tes tambahan juga membuktikan router sebelumnya dibuat ulang ketika state profil
+berubah. Provider sekarang mempertahankan instance GoRouter, memperbarui redirect
+melalui auth listenable dan pembacaan state terbaru, serta membersihkan router/
+listenable saat provider dibuang. Logout/login tetap mengubah akses dengan benar.
+
+| Pemeriksaan pada pekerjaan ini | Hasil aktual |
+|---|---|
+| Tes reproduksi sebelum perubahan router | Dua tes gagal: assertion Navigator pada alur keluar/masuk shell, dan pergantian instance router saat update profil |
+| `flutter analyze --no-pub` | Bersih |
+| `flutter test --no-pub --reporter expanded` | **62/62 lulus**: 54 regresi yang sudah ada dan 8 tes router asli baru |
+| Cakupan router baru | Konfirmasi manual/otomatis → detail → Back dengan State sama; katalog/Riwayat/pindah tab; callback berulang; push ID sama dengan key berbeda; poll/resume checkout tiruan; profil/logout/login; bangun ulang aplikasi dengan data API sintetis |
+| Build APK debug API `http://127.0.0.1:3000/api` | Berhasil; `tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk` |
+| HP Samsung SM A075F / Android 16 | Terdeteksi ADB. Pemasangan APK dan uji navigasi perangkat belum dilakukan pada putaran ini; perangkat sedang dipakai dan waktu uji menunggu konfirmasi pengguna |
+
+Satu tes UI baru sempat gagal karena pilihan pembayaran belum dibangun di luar
+viewport ListView. Tes diperbaiki agar menggulir ke komponen; seluruh suite kemudian
+lulus. Tidak ada perubahan UI pembayaran untuk mengatasi masalah fixture tersebut.
+Peringatan kompatibilitas mendatang Gradle/AGP/Kotlin/KGP tetap ada pada build.
+
+Perubahan kode produksi tahap ini hanya `tamu_mobile/lib/config/router.dart`;
+regresi berada di `tamu_mobile/test/reservation_flow_test.dart`. Backend, skema,
+data aplikasi, credential dan server sandbox pengguna tidak diubah. Hold 15 menit,
+tenggat, ID, snapshot, persetujuan harga, pengingat/polling, P1/P2, pemulihan upload,
+bukti privat dan jalur manual/Midtrans dipertahankan. Tes launcher/resume tiruan
+tidak membuktikan checkout/webhook Midtrans nyata atau pemulihan seluruh stack
+setelah Android mematikan proses. Tes backend tidak dijalankan ulang pada perubahan
+router ini.
+
+Reproduksi, pasangan Page yang bertabrakan, batas verifikasi dan langkah uji HP:
+[PERBAIKAN_NAVIGASI_ANDROID.md](PERBAIKAN_NAVIGASI_ANDROID.md).
+
+## Tahap 2B — 26 November 2026 (catatan implementasi sebelumnya)
+
+Midtrans **Snap sandbox** telah diimplementasikan pada backend, Android, dan
+monitor pembayaran admin. Fitur default tidak aktif dan adapter menolak mode
+produksi. Jalur manual tetap tersedia; satu reservasi mempunyai satu pilihan
+jalur/intent tetap agar bukti yang diperiksa dan tagihan otomatis tidak berjalan
+bersamaan. Belum ada transaksi sandbox nyata yang dibuktikan pada pekerjaan ini.
+
+Backend menyimpan intent sebelum jaringan, menggunakan order provider stabil,
+lease/backoff database, dan nominal snapshot reservasi. Timeout, respons hilang,
+atau persistensi gagal dipulihkan pada identitas yang sama, tanpa mengulang hold.
+Signature memakai Signature Secret Key terpisah sesuai Access Keys terbaru;
+GET Status berotorisasi Server Key menjadi sumber status kanonik. Notifikasi
+duplikat/tidak berurutan tidak menggandakan pemasukan atau menurunkan PAID.
+
+Hold tetap 15 menit dari reservasi awal. Expiry Snap ditambatkan ke tenggat awal,
+bukan waktu membuka browser. GET Status 404 sebelum memilih metode bukan gagal.
+Settlement memeriksa waktu bayar dan ketersediaan dengan lock unit. Dana terlambat,
+slot teralokasi ulang, atau kondisi ambigu dicatat sebagai perlu pemeriksaan,
+tanpa mengambil slot tamu lain atau menjalankan refund otomatis.
+
+Android memilih transfer manual atau Snap dari detail ID pesanan yang sama.
+Snap dibuka lewat browser eksternal; Back/resume hanya membaca status backend.
+Tidak ada timer baru. Pengingat ringkas, polling bersama, rincian malam P2,
+validasi checkout dan persetujuan perubahan harga P1 tetap dipertahankan.
+Pesanan lunas, bukti sedang diperiksa, dan hold lewat tidak mengajak membayar ulang.
+
+Admin mendapat monitor `/pembayaran/transaksi`, filter pemeriksaan dan pemeriksaan
+status. Ledger tunggal mencatat pemasukan manual/otomatis tepat sekali, termasuk
+dana PAID yang masih perlu diperiksa. Basis periode laporan tetap tanggal checkout.
+`Selesai` lama dipetakan ke **Terkonfirmasi/lunas**, bukan selesai menginap;
+waktu pembayaran historis yang tidak tersedia tetap kosong.
+
+### Hasil aktual pekerjaan Tahap 2B
+
+Seluruh suite backend berikut memakai database sementara terpisah. Tes pembayaran
+memakai provider HTTP tiruan, bukan transaksi sandbox Midtrans nyata.
+
+| Pemeriksaan yang dijalankan | Hasil |
+|---|---|
+| `npm run test:payments` | 27/27 lulus; nominal/pemilik, signature baru/lama, 10 create bersamaan, retry/respons putus/persist gagal, webhook duplikat/bersamaan/tidak berurutan, fraud, expiry/settlement terlambat, persaingan jalur, pemasukan sekali, legacy dan migration tanpa drift |
+| `npm run test:integration` | 10/10 lulus; fondasi termasuk konkurensi, idempotensi dan bukti privat |
+| `npm run test:pricing` | 17/17 lulus; tarif/snapshot/persetujuan ulang |
+| `npm run test:storage` | 1/1 lulus |
+| `npm run test:dev` | 2/2 lulus; startup/restart routing |
+| `npm run test:login` | 8/8 lulus |
+| `npm run test:edge` | 3/3 lulus; profil Edge sementara |
+| `npm run build:test`, `npm run test:production` | Build web terisolasi berhasil; 13/13 tes build produksi lulus |
+| `npm run lint` | 0 error; 3 warning `<img>` yang sudah ada pada foto unit |
+| `npx tsc --noEmit`, `npx prisma validate` | Lulus; Prisma Client juga berhasil di-generate |
+| `flutter analyze --no-pub` | Bersih |
+| `flutter test --no-pub --reporter expanded` | 54/54 lulus; 45 regresi sebelumnya dan 9 kasus pembayaran, termasuk 320/teks 200%, semantics, resume/ID/tenggat tetap, kegagalan jaringan dan browser tiruan |
+| `flutter build apk --debug --no-pub --dart-define=API_BASE_URL=http://127.0.0.1:3000/api` | APK final berhasil, `tamu_mobile/build/app/outputs/flutter-apk/app-debug.apk` |
+| `npm run sandbox:local -- --smoke` | Sesi sintetis/DB/server siap lalu dibersihkan |
+| Monitor admin melalui Edge headless | Halaman semua transaksi dan filter pemeriksaan diperiksa pada 1440×1000 dengan data sintetis; tidak ada overflow horizontal halaman |
+
+Ringkasan pemeriksaan dan lokasi APK juga dicatat pada
+[panduan Tahap 2B](TAHAP_2B_PEMBAYARAN.md#pemeriksaan-dan-keterbatasan).
+Pemeriksaan visual web tersebut tidak membuktikan Snap atau aksesibilitas HP.
+
+### Dependency, migration dan penerapan
+
+- Dependency langsung baru hanya `url_launcher ^6.3.3` pada Flutter, beserta plugin
+  platform transitif. Backend memakai fetch Node dan dependency yang sudah ada.
+- Migration additive `20261126000000_midtrans_sandbox` menambah `payment_attempts`,
+  constraint/index, serta backfill manual untuk data lama yang memenuhi syarat.
+  Nilai reservasi/snapshot tidak diubah; waktu bayar lama tidak direka.
+- Migration diuji pada DB sementara, termasuk preservasi data dan drift Prisma.
+  **Database aplikasi belum dimigrasikan**. Backup/restore uji dan `migrate deploy`
+  pada target aplikasi harus dilakukan sebelum menjalankan backend baru ini.
+- `.env` pengguna tidak diubah; contoh konfigurasi tanpa rahasia ada di
+  `admin_web/.env.example`. Server development pengguna tidak dihentikan.
+- Script sandbox menyediakan data sintetis di port 3109, berbeda dari port 3000
+  aplikasi. Build/tes memakai `.next-pp-test`; jalankan bergantian dengan sesi ini.
+
+Credential Midtrans belum tersedia; tidak ada endpoint HTTPS publik/tunnel yang
+dibuka. Nginx tidak tersedia di PATH untuk `nginx -t`, dan ADB tidak mendeteksi HP
+pada putaran ini. Pembukaan Snap nyata, simulator VA, webhook internet, APK final
+di HP, Back/resume browser nyata dan TalkBack belum diverifikasi. APK/debug build
+tidak menghapus kebutuhan pengujian tersebut. Peringatan kompatibilitas mendatang
+Gradle/AGP/Kotlin/KGP masih ada.
+
+Panduan konfigurasi, webhook terbatas, uji HP/simulator, backup, rollout dan
+rollback ada di [TAHAP_2B_PEMBAYARAN.md](TAHAP_2B_PEMBAYARAN.md).
+`adb reverse` hanya menghubungkan HP ke backend lokal; webhook Midtrans tetap
+memerlukan HTTPS publik. Produksi/metode selain VA sandbox, resolusi/refund,
+perubahan jadwal, promo, RabbitMQ, push, serta check-in/check-out masih backlog.
+
+## Dua P2 UX reservasi Android — 26 November 2026 (catatan sebelum 2B)
 
 Dua P2 UX reservasi Android selesai pada implementasi. Ringkasan tanggal, malam,
 subtotal, dan total tetap terlihat sebelum konfirmasi; nominal dipusatkan pada

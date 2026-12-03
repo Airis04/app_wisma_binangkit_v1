@@ -147,7 +147,7 @@ export default async function DasborPage({ searchParams }: DasborPageProps) {
         <SummaryCard
           label="Pemasukan Periode"
           value={summary.pemasukan}
-          description="Dari reservasi berstatus Selesai"
+          description="Pembayaran tervalidasi, termasuk dana yang perlu diperiksa"
           icon={TrendingUp}
           variant="pemasukan"
         />

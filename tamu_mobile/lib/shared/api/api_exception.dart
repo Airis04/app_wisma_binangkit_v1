@@ -4,10 +4,13 @@ class ApiException implements Exception {
   ApiException({
     required this.message,
     this.statusCode,
+    this.code,
+    this.traceId,
   });
 
   final String message;
   final int? statusCode;
+  final String? code, traceId;
 
   bool get isUnauthorized => statusCode == 401;
   bool get isServerError =>

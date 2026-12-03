@@ -86,6 +86,11 @@ Target waktu penyelesaian, konversi, dan tolok ukur kuantitatif belum ditentukan
   tarif ditandai per tanggal, termasuk bila total akhirnya tetap sama.
 - Pembayaran transfer manual, unggah bukti privat, pemeriksaan admin, kalender
   reservasi, riwayat dan detail pesanan, serta pencatatan keuangan pada web.
+- Tahap 2B menambahkan Midtrans Snap sandbox melalui browser Android, intent/jalur
+  tetap per reservasi, webhook terverifikasi, rekonsiliasi dan monitor pembayaran
+  admin. Default belum aktif; credential dan webhook publik diperlukan untuk uji
+  sandbox nyata. Pemasukan manual/otomatis dicatat sekali per reservasi; dana yang
+  belum dapat mengonfirmasi slot ditandai untuk pemeriksaan. Bukan bukti produksi.
 - Penanganan loading, kegagalan, dan pemulihan pesanan tersedia pada implementasi;
   kualitas pengalaman di seluruh kondisi masih perlu dievaluasi.
 
@@ -118,7 +123,7 @@ diikuti konfirmasi keberhasilan ulang pada HP; ini bukan klaim alur sudah pulih.
 
 ### Rencana dan keputusan yang belum selesai
 
-- Integrasi Midtrans, RabbitMQ, refund, perubahan jadwal, kupon/promo, serta
+- Rollout Midtrans produksi/metode di luar VA sandbox, RabbitMQ, refund, perubahan jadwal, kupon/promo, serta
   fitur PP tahap berikutnya berada di luar kemampuan yang diklaim tersedia.
 - Pengiriman kode produksi, rollout/deployment produksi, dan verifikasi konfigurasi
   Nginx aktual masih memerlukan pekerjaan atau pembuktian tersendiri.
@@ -155,6 +160,8 @@ Dokumen ini tidak menetapkan palet, jenis huruf, komponen, atau dunia visual bar
   [docs/TAHAP_2A_HARGA.md](docs/TAHAP_2A_HARGA.md), dan
   [docs/PROGRES_PP.md](docs/PROGRES_PP.md): kebijakan, panduan, serta catatan
   implementasi/pengujian. Catatan ini bukan bukti deployment produksi.
+- [docs/TAHAP_2B_PEMBAYARAN.md](docs/TAHAP_2B_PEMBAYARAN.md): pembayaran sandbox,
+  status kompatibel, konfigurasi, migration dan batas verifikasi provider nyata.
 - `admin_web/tests/` dan `tamu_mobile/test/`: pengujian fondasi, harga, dan login.
 - `tamu_mobile/lib/shared/widgets/wisma_brand_mark.dart`: identitas yang sudah
   digunakan. Foto unit merupakan konten operasional yang dikelola admin;

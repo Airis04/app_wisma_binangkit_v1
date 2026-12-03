@@ -9,7 +9,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:tamu_mobile/config/theme.dart';
+import 'package:tamu_mobile/config/router.dart';
 import 'package:tamu_mobile/features/auth/application/auth_controller.dart';
 import 'package:tamu_mobile/features/auth/data/auth_repository.dart';
 import 'package:tamu_mobile/features/katalog/data/unit_repository.dart';
@@ -17,15 +19,27 @@ import 'package:tamu_mobile/features/katalog/presentation/katalog_page.dart';
 import 'package:tamu_mobile/features/reservasi/data/reservation_repository.dart';
 import 'package:tamu_mobile/features/reservasi/data/reservation_inbox.dart';
 import 'package:tamu_mobile/features/reservasi/presentation/active_reservations_panel.dart';
+import 'package:tamu_mobile/features/reservasi/presentation/payment_actions.dart';
+import 'package:tamu_mobile/features/reservasi/presentation/payment_instructions.dart';
 import 'package:tamu_mobile/features/reservasi/presentation/reservation_refresh.dart';
+import 'package:tamu_mobile/features/reservasi/presentation/reservation_summary_card.dart';
 import 'package:tamu_mobile/features/riwayat/presentation/riwayat_page.dart';
 import 'package:tamu_mobile/features/reservasi/presentation/reservasi_page.dart';
 import 'package:tamu_mobile/features/riwayat/presentation/detail_riwayat_page.dart';
 import 'package:tamu_mobile/shared/auth/token_storage.dart';
+import 'package:tamu_mobile/shared/api/api_exception.dart';
 import 'package:tamu_mobile/shared/utils/format.dart';
 import 'package:tamu_mobile/shared/widgets/price_breakdown_card.dart';
 
 class _SignedIn extends AuthController {
+  void refreshProfileState() {
+    state = state.copyWith(isLoading: !state.isLoading);
+  }
+
+  void signOutForTest() {
+    state = state.withoutUser();
+  }
+
   void switchAccount() {
     state = const AuthState(
       status: AuthStatus.authenticated,
@@ -68,11 +82,13 @@ class _Repository extends ReservationRepository {
     this.longText = false,
     this.loseResponse = false,
     this.increaseTotal = false,
+    this.automaticPayment = false,
   }) : super(Dio());
   final bool changePrice;
   final bool longText;
   final bool loseResponse;
   final bool increaseTotal;
+  final bool automaticPayment;
   bool failAvailability = false;
   final availabilityDates = <(DateTime, DateTime)>[];
   final deadline = DateTime.now().toUtc().add(const Duration(minutes: 11));
@@ -80,6 +96,9 @@ class _Repository extends ReservationRepository {
   final createTokens = <String>[];
   final createKeys = <String?>[];
   final openedIds = <String>[];
+  final checkoutIds = <String>[];
+  final uploadIds = <String>[];
+  bool failUpload = false;
   bool failList = false;
   Completer<List<ReservationMobile>>? delayedList;
   int listCalls = 0;
@@ -172,6 +191,7 @@ class _Repository extends ReservationRepository {
       batasPembayaran: deadline,
       rincianHarga: quote,
       namaUnit: unit.namaUnit,
+      automaticPaymentAvailable: automaticPayment,
     );
     orders.add(order);
     if (loseResponse && createTokens.length == 1) {
@@ -192,6 +212,49 @@ class _Repository extends ReservationRepository {
   Future<ReservationMobile> fetchReservation(String idReservasi) async {
     openedIds.add(idReservasi);
     return orders.firstWhere((order) => order.idReservasi == idReservasi);
+  }
+
+  @override
+  Future<ReservationMobile> choosePayment(
+    String idReservasi,
+    String channel,
+  ) async {
+    expect(channel, 'MIDTRANS');
+    checkoutIds.add(idReservasi);
+    return orders.firstWhere((order) => order.idReservasi == idReservasi);
+  }
+
+  @override
+  Future<ReservationMobile> uploadBuktiBayar({
+    required String idReservasi,
+    required String filePath,
+  }) async {
+    uploadIds.add(idReservasi);
+    if (failUpload) throw ApiException(message: 'Koneksi unggah terputus.');
+    return updateOrder(idReservasi, 'Menunggu Konfirmasi');
+  }
+
+  ReservationMobile updateOrder(
+    String id,
+    String status, {
+    PaymentInfo? payment,
+  }) {
+    final index = orders.indexWhere((order) => order.idReservasi == id);
+    final old = orders[index];
+    return orders[index] = ReservationMobile(
+      idReservasi: old.idReservasi,
+      idUnit: old.idUnit,
+      namaUnit: old.namaUnit,
+      tglCheckin: old.tglCheckin,
+      tglCheckout: old.tglCheckout,
+      totalTagihan: old.totalTagihan,
+      statusPesanan: status,
+      createdAt: old.createdAt,
+      batasPembayaran: old.batasPembayaran,
+      rincianHarga: old.rincianHarga,
+      automaticPaymentAvailable: old.automaticPaymentAvailable,
+      payment: payment ?? old.payment,
+    );
   }
 
   void expire() {
@@ -254,10 +317,16 @@ Future<_Harness> _mount(
   bool failUnits = false,
   bool realApp = false,
   DateTime Function()? clock,
+  Future<bool> Function(Uri)? checkoutLauncher,
+  Future<XFile?> Function()? proofPicker,
 }) async {
   final container = ProviderContainer(
     overrides: [
       authControllerProvider.overrideWith((ref) => _SignedIn()),
+      if (checkoutLauncher != null)
+        checkoutLauncherProvider.overrideWithValue(checkoutLauncher),
+      if (proofPicker != null)
+        proofPickerProvider.overrideWithValue(proofPicker),
       if (clock != null) reservationClockProvider.overrideWithValue(clock),
       reservationRepositoryProvider.overrideWithValue(repository),
       unitDetailProvider(
@@ -285,6 +354,7 @@ Future<_Harness> _mount(
         path: '/riwayat',
         builder: (_, state) => RiwayatPage(
           onlyActive: state.uri.queryParameters['filter'] == 'aktif',
+          notice: state.extra as PaymentHistoryNotice?,
         ),
       ),
       GoRoute(
@@ -294,8 +364,10 @@ Future<_Harness> _mount(
       ),
       GoRoute(
         path: '/riwayat/:id',
-        builder: (_, state) =>
-            DetailRiwayatPage(idReservasi: state.pathParameters['id']!),
+        builder: (_, state) => DetailRiwayatPage(
+          idReservasi: state.pathParameters['id']!,
+          initialReservation: state.extra as ReservationMobile?,
+        ),
       ),
     ],
   );
@@ -318,6 +390,11 @@ Future<_Harness> _mount(
                 ).copyWith(textScaler: TextScaler.linear(scale)),
                 child: ReservationRefreshScope(
                   routePath: () =>
+                      router
+                          .routerDelegate
+                          .currentConfiguration
+                          .lastOrNull
+                          ?.matchedLocation ??
                       router.routeInformationProvider.value.uri.path,
                   child: child!,
                 ),
@@ -395,6 +472,7 @@ ReservationMobile _seed(
   String id = 'RES-000001',
   String status = 'Menunggu Pembayaran',
   DateTime? deadline,
+  PaymentInfo? payment,
 }) {
   final now = DateTime.now();
   final start = DateTime(now.year, now.month, now.day);
@@ -409,13 +487,323 @@ ReservationMobile _seed(
     createdAt: now,
     batasPembayaran: deadline ?? repository.deadline,
     rincianHarga: repository.price(start, start.add(const Duration(days: 1))),
+    automaticPaymentAvailable: payment != null,
+    payment: payment,
   );
   repository.orders.add(order);
   return order;
 }
 
+void _expectUniquePages(WidgetTester tester, GoRouter router) {
+  final matches = router.routerDelegate.currentConfiguration.matches;
+  final rootKeys = matches.map((match) => match.pageKey).toList();
+  expect(
+    rootKeys.toSet().length,
+    rootKeys.length,
+    reason:
+        '${matches.map((match) => '${match.runtimeType}: ${match.pageKey}').toList()}',
+  );
+  for (final navigator in tester.widgetList<Navigator>(
+    find.byType(Navigator, skipOffstage: false),
+  )) {
+    final keys = navigator.pages.map((page) => page.key).toList();
+    expect(keys.toSet().length, keys.length, reason: '$keys');
+  }
+}
+
 void main() {
   setUpAll(() => initializeDateFormatting('id_ID'));
+
+  testWidgets(
+    'Router aktual: lanjutkan pesanan dari luar shell menjaga key Page unik dan Back',
+    (tester) async {
+      final repository = _Repository();
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      unawaited(router.push<void>('/unit/UNT-000001'));
+      await tester.pumpAndSettle();
+      unawaited(router.push<void>('/unit/UNT-000001/pesan'));
+      await tester.pumpAndSettle();
+      await _quote(tester);
+      final formState = tester.state(find.byType(ReservasiPage));
+      await _tap(tester, find.text('Konfirmasi reservasi'));
+      _expectUniquePages(tester, router);
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
+      expect(repository.openedIds.last, 'RES-000001');
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(ReservasiPage)), same(formState));
+      expect(repository.createTokens, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: pembaruan profil tidak mengganti router atau state halaman',
+    (tester) async {
+      final repository = _Repository();
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      unawaited(router.push<void>('/unit/UNT-000001/pesan'));
+      await tester.pumpAndSettle();
+      final formState = tester.state(find.byType(ReservasiPage));
+      (harness.container.read(authControllerProvider.notifier) as _SignedIn)
+          .refreshProfileState();
+      await tester.pumpAndSettle();
+      expect(harness.container.read(appRouterProvider), same(router));
+      expect(tester.state(find.byType(ReservasiPage)), same(formState));
+      _expectUniquePages(tester, router);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: konfirmasi langsung membuka pembayaran dan Back menjaga formulir',
+    (tester) async {
+      final repository = _Repository(automaticPayment: true);
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      await _tap(tester, find.text('Unit Uji'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Pilih tanggal'));
+      await _quote(tester);
+      final formState = tester.state(find.byType(ReservasiPage));
+      await _tap(tester, find.text('Konfirmasi reservasi'));
+      final order = repository.orders.single;
+      expect(find.text('Kelola pembayaran'), findsNothing);
+      _expectUniquePages(tester, router);
+      await _scrollTo(tester, find.text('Pilih cara pembayaran'), 250);
+      expect(find.text('Pilih cara pembayaran'), findsOneWidget);
+      expect(repository.openedIds, everyElement(order.idReservasi));
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(ReservasiPage)), same(formState));
+      expect(repository.orders.single.rincianHarga, same(order.rincianHarga));
+      expect(repository.orders.single.batasPembayaran, order.batasPembayaran);
+      expect(repository.createTokens, hasLength(1));
+      expect(repository.checkoutIds, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: katalog dan tab Riwayat membuka ulang ID sama setelah Back',
+    (tester) async {
+      final repository = _Repository();
+      final order = _seed(repository);
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      for (var round = 0; round < 2; round++) {
+        await _tap(tester, find.text('Lanjutkan'));
+        expect(find.byType(DetailRiwayatPage), findsOneWidget);
+        _expectUniquePages(tester, router);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        expect(find.byType(KatalogPage), findsOneWidget);
+      }
+      for (final tab in ['Riwayat', 'Pengaturan', 'Riwayat']) {
+        await _tap(
+          tester,
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text(tab),
+          ),
+        );
+        _expectUniquePages(tester, router);
+      }
+      await _tap(tester, find.text('Lanjutkan pembayaran'));
+      _expectUniquePages(tester, router);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(RiwayatPage), findsOneWidget);
+      expect(repository.openedIds, everyElement(order.idReservasi));
+      expect(repository.orders.single.batasPembayaran, order.batasPembayaran);
+      expect(repository.createTokens, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: callback berulang dan push ID sama mempunyai Page key berbeda',
+    (tester) async {
+      final repository = _Repository();
+      _seed(repository);
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      final button = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Lanjutkan'),
+      );
+      button.onPressed!();
+      button.onPressed!();
+      await tester.pumpAndSettle();
+      _expectUniquePages(tester, router);
+      final firstKey =
+          router.routerDelegate.currentConfiguration.matches.last.pageKey;
+      // Push yang sah atas halaman yang sama tetap diperbolehkan, dengan key baru.
+      unawaited(router.push<void>('/riwayat/RES-000001'));
+      await tester.pumpAndSettle();
+      _expectUniquePages(tester, router);
+      expect(
+        router.routerDelegate.currentConfiguration.matches.last.pageKey,
+        isNot(firstKey),
+      );
+      for (var pops = 0; router.canPop() && pops < 4; pops++) {
+        router.pop();
+        await tester.pumpAndSettle();
+        _expectUniquePages(tester, router);
+      }
+      expect(find.byType(KatalogPage), findsOneWidget);
+      expect(repository.openedIds, everyElement('RES-000001'));
+      expect(repository.createTokens, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: refresh dan resume checkout tidak menavigasi atau mengganti Page',
+    (tester) async {
+      final repository = _Repository();
+      final order = _seed(
+        repository,
+        payment: const PaymentInfo(
+          id: 'payment-same-id',
+          channel: 'MIDTRANS',
+          status: 'READY',
+          label: 'Menunggu pembayaran',
+          needsReview: false,
+          checkoutUrl:
+              'https://app.sandbox.midtrans.com/snap/v3/redirection/test-checkout',
+        ),
+      );
+      final launches = <Uri>[];
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+        checkoutLauncher: (uri) async {
+          launches.add(uri);
+          return true;
+        },
+      );
+      final router = harness.container.read(appRouterProvider);
+      await _tap(tester, find.text('Lanjutkan'));
+      final detailState = tester.state(find.byType(DetailRiwayatPage));
+      final keys = router.routerDelegate.currentConfiguration.matches
+          .map((m) => m.pageKey)
+          .toList();
+      await _tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Lanjutkan pembayaran'),
+      );
+      expect(launches, hasLength(1));
+      expect(repository.checkoutIds, isEmpty);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.matches.map(
+          (m) => m.pageKey,
+        ),
+        keys,
+      );
+      expect(tester.state(find.byType(DetailRiwayatPage)), same(detailState));
+      expect(launches, hasLength(1));
+      expect(repository.orders.single.batasPembayaran, order.batasPembayaran);
+      expect(repository.orders.single.rincianHarga, same(order.rincianHarga));
+      expect(repository.createTokens, isEmpty);
+      _expectUniquePages(tester, router);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(KatalogPage), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: logout dan login memperbarui redirect pada instance yang sama',
+    (tester) async {
+      final repository = _Repository();
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      final router = harness.container.read(appRouterProvider);
+      unawaited(router.push<void>('/unit/UNT-000001/pesan'));
+      await tester.pumpAndSettle();
+      final auth =
+          harness.container.read(authControllerProvider.notifier) as _SignedIn;
+      auth.signOutForTest();
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/login');
+      expect(harness.container.read(appRouterProvider), same(router));
+      await auth.bootstrap();
+      await tester.pumpAndSettle();
+      expect(find.byType(KatalogPage), findsOneWidget);
+      expect(harness.container.read(appRouterProvider), same(router));
+      _expectUniquePages(tester, router);
+    },
+  );
+
+  testWidgets(
+    'Router aktual: aplikasi dibangun ulang memulihkan pesanan lewat API tanpa create',
+    (tester) async {
+      final repository = _Repository();
+      final order = _seed(repository);
+      final first = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      await _tap(tester, find.text('Lanjutkan'));
+      await first.close(tester);
+      final second = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+      );
+      await _tap(tester, find.text('Lanjutkan'));
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
+      _expectUniquePages(tester, second.container.read(appRouterProvider));
+      expect(repository.openedIds, everyElement(order.idReservasi));
+      expect(repository.orders.single.batasPembayaran, order.batasPembayaran);
+      expect(repository.createTokens, isEmpty);
+    },
+  );
 
   testWidgets(
     'Konfirmasi menjelaskan hold sebelumnya dan menampilkan identitas serta tenggat backend',
@@ -432,14 +820,14 @@ void main() {
       expect(repository.orders, isEmpty);
       await _tap(tester, find.text('Konfirmasi reservasi'));
       await _scrollTo(tester, find.text('Nomor pesanan: RES-000001'), -400);
-      expect(find.text('Status: Menunggu Pembayaran'), findsOneWidget);
-      expect(find.byType(ReservationSummary), findsOneWidget);
+      expect(find.text('Menunggu Pembayaran'), findsOneWidget);
+      expect(find.byType(ReservationSummaryCard), findsOneWidget);
       expect(find.byType(CatalogReservationReminder), findsNothing);
       expect(find.byType(PreviousReservationReminder), findsNothing);
       expect(find.text('Unit Uji'), findsOneWidget);
       expect(
         find.text(
-          'Batas pembayaran: ${formatTenggatPembayaran(repository.deadline)}',
+          'Bayar sebelum ${formatTenggatPembayaran(repository.deadline)}',
         ),
         findsOneWidget,
       );
@@ -480,15 +868,12 @@ void main() {
       await _mount(tester, repository);
       await _quote(tester);
       await _tap(tester, find.text('Konfirmasi reservasi'));
-      await _scrollTo(tester, find.byTooltip('Lihat detail pesanan'), -400);
-      await _tap(tester, find.byTooltip('Lihat detail pesanan'));
-      expect(find.text('Detail Pesanan'), findsOneWidget);
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
       expect(repository.openedIds, everyElement('RES-000001'));
       expect(repository.openedIds, isNotEmpty);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await _scrollTo(tester, find.byTooltip('Lihat detail pesanan'), -400);
-      await _tap(tester, find.byTooltip('Lihat detail pesanan'));
+      await _tap(tester, find.text('Lanjutkan pembayaran'));
       expect(repository.createTokens, hasLength(1));
       expect(repository.orders.single.batasPembayaran, repository.deadline);
     },
@@ -533,9 +918,9 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pumpAndSettle();
-      await _scrollTo(tester, find.text('Status: Batal'), -400);
+      expect(find.text('Batal'), findsOneWidget);
       expect(find.text('Lanjutkan pesanan'), findsNothing);
-      expect(find.text('Kirim Bukti Pembayaran'), findsNothing);
+      expect(find.text('Unggah bukti transfer'), findsNothing);
       expect(repository.orders.single.batasPembayaran, repository.deadline);
       expect(repository.createTokens, hasLength(1));
     },
@@ -576,7 +961,7 @@ void main() {
       expect(find.text('Tarif berubah'), findsNWidgets(2));
       expect(
         tester.getTopLeft(notice).dy,
-        lessThan(tester.getTopLeft(find.text('Rincian Tagihan')).dy),
+        lessThan(tester.getTopLeft(find.text('Tarif per malam')).dy),
       );
       expect(
         tester.getTopLeft(notice).dy,
@@ -589,7 +974,7 @@ void main() {
         semantics.any((node) => node.properties.liveRegion == true),
         isTrue,
       );
-      await _tap(tester, find.text('Lihat rincian tarif per malam'));
+      await _tap(tester, find.text('Tarif per malam'));
       await _tap(tester, find.text('Sembunyikan rincian tarif per malam'));
       expect(find.text('Tarif berubah'), findsNWidgets(2));
       expect(
@@ -706,15 +1091,7 @@ void main() {
       await _tap(tester, find.text('Setujui harga terbaru dan konfirmasi'));
       await _scrollTo(
         tester,
-        find.byTooltip('Lihat detail pesanan'),
-        -350,
-        maxScrolls: 100,
-      );
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byTooltip('Lihat detail pesanan'));
-      await _scrollTo(
-        tester,
-        find.text('Rincian Tagihan'),
+        find.text('Tarif per malam'),
         350,
         maxScrolls: 100,
       );
@@ -973,6 +1350,215 @@ void main() {
   );
 
   testWidgets(
+    'Unggah transfer gagal tetap pada ID yang sama dan sukses mengganti stack dengan Riwayat',
+    (tester) async {
+      final repository = _Repository()..failUpload = true;
+      final harness = await _mount(
+        tester,
+        repository,
+        realApp: false,
+        proofPicker: () async => XFile('bukti-uji.jpg'),
+      );
+      await _quote(tester);
+      await _tap(tester, find.text('Konfirmasi reservasi'));
+      final original = repository.orders.single;
+      final deadline = find.text(
+        'Bayar sebelum ${formatTenggatPembayaran(original.batasPembayaran!)}',
+      );
+      expect(deadline, findsOneWidget);
+      expect(find.text('Total tagihan'), findsOneWidget);
+      final requestCount = repository.openedIds.length;
+      await _tap(tester, find.text('Tarif per malam'));
+      expect(find.textContaining('Tarif Uji ·'), findsOneWidget);
+      await _tap(tester, find.text('Sembunyikan rincian tarif per malam'));
+      expect(repository.openedIds, hasLength(requestCount));
+      await _tap(tester, find.text('Unggah bukti transfer'));
+      expect(repository.uploadIds, isEmpty);
+      expect(find.text('bukti-uji.jpg'), findsOneWidget);
+      await _tap(tester, find.text('Kirim bukti transfer'));
+      expect(find.text('Koneksi unggah terputus.'), findsOneWidget);
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
+      expect(find.text('bukti-uji.jpg'), findsOneWidget);
+      expect(find.byType(RiwayatPage), findsNothing);
+      repository.failUpload = false;
+      await _tap(tester, find.text('Kirim bukti transfer'));
+      expect(repository.uploadIds, [
+        original.idReservasi,
+        original.idReservasi,
+      ]);
+      expect(find.byType(RiwayatPage), findsOneWidget);
+      expect(
+        find.text('Bukti transfer diterima. Menunggu verifikasi pemilik.'),
+        findsOneWidget,
+      );
+      expect(find.text('Menunggu Konfirmasi'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(harness.router.canPop(), isFalse);
+      expect(repository.createTokens, hasLength(1));
+      expect(
+        repository.orders.single.rincianHarga,
+        same(original.rincianHarga),
+      );
+    },
+  );
+
+  testWidgets(
+    'Midtrans membaca ID yang sama saat resume, menunggu status backend dan beralih sekali',
+    (tester) async {
+      final repository = _Repository();
+      const ready = PaymentInfo(
+        id: 'payment-same-id',
+        channel: 'MIDTRANS',
+        status: 'READY',
+        label: 'Menunggu pembayaran',
+        checkoutUrl:
+            'https://app.sandbox.midtrans.com/snap/v3/redirection/test-checkout',
+      );
+      final order = _seed(repository, payment: ready);
+      final launches = <Uri>[];
+      final harness = await _mount(
+        tester,
+        repository,
+        catalog: true,
+        realApp: true,
+        checkoutLauncher: (uri) async {
+          launches.add(uri);
+          return true;
+        },
+      );
+      final router = harness.container.read(appRouterProvider);
+      await _tap(tester, find.text('Lanjutkan'));
+      var historyEntries = 0;
+      String? previousPath;
+      void trackHistory() {
+        final path = router
+            .routerDelegate
+            .currentConfiguration
+            .lastOrNull
+            ?.matchedLocation;
+        if (path == '/riwayat' && path != previousPath) historyEntries++;
+        previousPath = path;
+      }
+
+      router.routerDelegate.addListener(trackHistory);
+      addTearDown(() => router.routerDelegate.removeListener(trackHistory));
+
+      Future<void> returnFromBrowser() async {
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await _tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Lanjutkan pembayaran'),
+      );
+      final reads = repository.openedIds.length;
+      await returnFromBrowser();
+      expect(repository.openedIds.length, greaterThan(reads));
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
+      expect(find.byType(RiwayatPage), findsNothing);
+      expect(find.text('Pembayaran berhasil'), findsNothing);
+
+      repository.updateOrder(
+        order.idReservasi,
+        'Menunggu Pembayaran',
+        payment: const PaymentInfo(
+          id: 'payment-same-id',
+          channel: 'MIDTRANS',
+          status: 'PENDING',
+          label: 'Menunggu pembayaran',
+        ),
+      );
+      await returnFromBrowser();
+      expect(find.text('Pembayaran sedang diperiksa'), findsOneWidget);
+      expect(find.byType(DetailRiwayatPage), findsOneWidget);
+      expect(historyEntries, 0);
+
+      repository.updateOrder(
+        order.idReservasi,
+        'Selesai',
+        payment: const PaymentInfo(
+          id: 'payment-same-id',
+          channel: 'MIDTRANS',
+          status: 'PAID',
+          label: 'Pembayaran berhasil',
+        ),
+      );
+      await returnFromBrowser();
+      expect(find.byType(RiwayatPage), findsOneWidget);
+      expect(
+        find.text('Pembayaran berhasil. Reservasi terkonfirmasi.'),
+        findsOneWidget,
+      );
+      expect(find.text('Terkonfirmasi'), findsOneWidget);
+      expect(find.byType(DetailRiwayatPage), findsNothing);
+      expect(router.canPop(), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await returnFromBrowser();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(historyEntries, 1);
+      expect(launches, hasLength(1));
+      expect(repository.openedIds, everyElement(order.idReservasi));
+      expect(repository.orders.single.batasPembayaran, order.batasPembayaran);
+      expect(repository.orders.single.payment?.id, ready.id);
+      expect(repository.createTokens, isEmpty);
+      _expectUniquePages(tester, router);
+    },
+  );
+
+  testWidgets(
+    'Katalog 320 dp dan teks 200 persen menjaga tarif dan tindakan detail',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final repository = _Repository(longText: true);
+      await _mount(tester, repository, catalog: true, realApp: true);
+      final detail = find.widgetWithText(FilledButton, 'Lihat detail');
+      await tester.ensureVisible(detail);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(formatRupiah(repository.unit.hargaPerMalam)),
+        findsOneWidget,
+      );
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        expect(
+          find.bySemanticsLabel('Lihat detail ${repository.unit.namaUnit}'),
+          findsOneWidget,
+        );
+      } finally {
+        semantics.dispose();
+      }
+      expect(tester.getSize(detail).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, detail);
+      expect(find.text('Detail Unit'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Pilih tanggal'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      expect(repository.createTokens, isEmpty);
+    },
+  );
+
+  testWidgets(
     'Pengingat ringkas dapat membesar pada teks 200 persen dan lebar 320',
     (tester) async {
       tester.view.physicalSize = const Size(320, 780);
@@ -1035,11 +1621,11 @@ void main() {
       final repository = _Repository();
       await _mount(tester, repository);
       await _quote(tester);
-      await _scrollTo(tester, find.text('Lihat rincian tarif per malam'), 250);
+      await _scrollTo(tester, find.text('Tarif per malam'), 250);
       expect(find.text('Total tagihan'), findsOneWidget);
-      expect(find.text('Subtotal'), findsOneWidget);
+      expect(find.text('Subtotal'), findsNothing);
       expect(find.textContaining('Tarif Uji ·'), findsNothing);
-      await _tap(tester, find.text('Lihat rincian tarif per malam'));
+      await _tap(tester, find.text('Tarif per malam'));
       expect(find.textContaining('Tarif Uji ·'), findsOneWidget);
       await _tap(tester, find.text('Sembunyikan rincian tarif per malam'));
       expect(find.textContaining('Tarif Uji ·'), findsNothing);
@@ -1059,7 +1645,7 @@ void main() {
       await _setDate(tester, 'Check-in', start);
       await _setDate(tester, 'Check-out', end);
       await _tap(tester, find.text('Cek Ketersediaan'));
-      await _tap(tester, find.text('Lihat rincian tarif per malam'));
+      await _tap(tester, find.text('Tarif per malam'));
       final lastNight = formatTanggalPendek(DateUtils.addDaysToDate(end, -1));
       await _scrollTo(tester, find.text(lastNight), 400, maxScrolls: 100);
       expect(find.text(lastNight), findsOneWidget);
@@ -1168,9 +1754,9 @@ void main() {
       expect(find.text(formatTanggal(end)), findsOneWidget);
       await _tap(tester, find.text('Cek Ketersediaan'));
       expect(repository.availabilityDates, [(oldStart, end), (newStart, end)]);
-      await _scrollTo(tester, find.text('Ringkasan Tagihan'), 250);
+      await _scrollTo(tester, find.text('Total tagihan'), 250);
       expect(find.text('3 malam'), findsOneWidget);
-      expect(find.text(formatRupiah(600000)), findsNWidgets(2));
+      expect(find.text(formatRupiah(600000)), findsOneWidget);
       expect(repository.createTokens, isEmpty);
     },
   );
@@ -1234,7 +1820,7 @@ void main() {
         find.text('Terbaru ${formatRupiah(250000)} / malam'),
         findsOneWidget,
       );
-      await _tap(tester, find.text('Lihat rincian tarif per malam'));
+      await _tap(tester, find.text('Tarif per malam'));
       await _tap(tester, find.text('Sembunyikan rincian tarif per malam'));
       expect(
         find.text('Terbaru ${formatRupiah(250000)} / malam'),

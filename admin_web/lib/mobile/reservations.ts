@@ -1,4 +1,5 @@
-import type { Reservation, Unit } from "@prisma/client";
+import type { Reservation, Unit, PaymentAttempt } from "@prisma/client";
+import { paymentView } from "@/lib/payment-view";
 
 import prisma from "@/lib/prisma";
 import { activeReservationWhere } from "@/lib/reservation-service";
@@ -85,6 +86,7 @@ export async function cekKetersediaanUnit(input: {
 
 export function formatReservasiMobile(
   reservasi: Reservation & {
+    payment?: PaymentAttempt | null;
     unit: Pick<
       Unit,
       | "id_unit"
@@ -95,10 +97,11 @@ export function formatReservasiMobile(
       | "foto_unit"
       | "status_unit"
     >;
-  }
+  }, includeCheckout = false
 ) {
   return {
     id_reservasi: reservasi.id_reservasi,
+    ...paymentView(reservasi, reservasi.payment, includeCheckout),
     id_user: reservasi.id_user,
     id_unit: reservasi.id_unit,
     tgl_checkin: toDateOnly(reservasi.tgl_checkin),

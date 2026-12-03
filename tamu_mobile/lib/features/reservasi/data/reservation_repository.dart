@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -76,6 +77,8 @@ class ReservationMobile {
     this.kapasitasUnit,
     this.batasPembayaran,
     this.rincianHarga,
+    this.payment,
+    this.automaticPaymentAvailable = false,
   });
 
   final String idReservasi;
@@ -92,6 +95,10 @@ class ReservationMobile {
   final int? kapasitasUnit;
   final DateTime? batasPembayaran;
   final PriceBreakdown? rincianHarga;
+  final PaymentInfo? payment;
+  final bool automaticPaymentAvailable;
+  String get statusDisplay =>
+      statusPesanan == 'Selesai' ? 'Terkonfirmasi' : statusPesanan;
 
   factory ReservationMobile.fromJson(Map<String, dynamic> json) {
     final unitJson = json['unit'];
@@ -102,6 +109,10 @@ class ReservationMobile {
       tglCheckin: DateTime.parse(json['tgl_checkin'] as String),
       tglCheckout: DateTime.parse(json['tgl_checkout'] as String),
       totalTagihan: json['total_tagihan'] as int,
+      automaticPaymentAvailable: json['pembayaran_otomatis_tersedia'] == true,
+      payment: json['pembayaran'] is Map<String, dynamic>
+          ? PaymentInfo.fromJson(json['pembayaran'] as Map<String, dynamic>)
+          : null,
       rincianHarga: json['rincian_harga'] is Map<String, dynamic>
           ? PriceBreakdown.fromJson(
               json['rincian_harga'] as Map<String, dynamic>,
@@ -144,6 +155,37 @@ class ReservationMobile {
     if (path.startsWith('/')) return '$origin$path';
     return '$origin/$path';
   }
+}
+
+class PaymentInfo {
+  const PaymentInfo({
+    required this.id,
+    required this.channel,
+    required this.status,
+    required this.label,
+    this.checkoutUrl,
+    this.needsReview = false,
+    this.providerError = false,
+    this.checkoutStage,
+    this.errorCode,
+  });
+  final String id, channel, status, label;
+  final String? checkoutUrl;
+  final String? checkoutStage, errorCode;
+  final bool needsReview, providerError;
+  bool get isPaid => status == 'PAID';
+  bool get isClosed => ['FAILED', 'EXPIRED'].contains(status);
+  factory PaymentInfo.fromJson(Map<String, dynamic> json) => PaymentInfo(
+    id: json['id_pembayaran'] as String,
+    channel: json['jalur'] as String,
+    status: json['status'] as String,
+    label: json['label'] as String,
+    checkoutUrl: json['checkout_url'] as String?,
+    needsReview: json['perlu_pemeriksaan'] == true,
+    providerError: json['gangguan_provider'] == true,
+    checkoutStage: json['status_checkout'] as String?,
+    errorCode: json['kode_gangguan'] as String?,
+  );
 }
 
 class AvailabilityResult {
@@ -249,6 +291,28 @@ class ReservationRepository {
   ReservationRepository(this._dio);
 
   final Dio _dio;
+
+  Future<ReservationMobile> choosePayment(String id, String channel) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/mobile/reservations/$id/payments',
+      data: {'channel': channel},
+    );
+    final result = ReservationMobile.fromJson(_readData(response.data));
+    final trace = response.headers.value('x-payment-trace-id');
+    if (trace != null && RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(trace)) {
+      debugPrint(
+        '[payments] stage=checkout_api_response trace_id=$trace checkout_available=${result.payment?.checkoutUrl != null}',
+      );
+    }
+    return result;
+  }
+
+  Future<ReservationMobile> checkPayment(String id) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/mobile/reservations/$id/payments/status',
+    );
+    return ReservationMobile.fromJson(_readData(response.data));
+  }
 
   Future<PaymentSettingManual> fetchPaymentSetting() async {
     final response = await _dio.get<Map<String, dynamic>>(

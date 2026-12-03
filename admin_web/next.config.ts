@@ -10,6 +10,7 @@ const localDevHosts = [...new Set(Object.values(networkInterfaces())
 
 const nextConfig: NextConfig = {
   distDir: process.env.WISMA_TEST_DIST_DIR ?? ".next",
+  typescript: { tsconfigPath: process.env.WISMA_TEST_TSCONFIG ?? "tsconfig.json" },
   allowedDevOrigins: localDevHosts,
   async headers() {
     // strict-origin tetap menyembunyikan path/query, tetapi mempertahankan Origin
