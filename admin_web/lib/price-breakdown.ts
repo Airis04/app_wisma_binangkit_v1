@@ -12,6 +12,9 @@ export const priceSnapshotSchema = z.object({
     id_tarif: z.string().nullable(),
   })),
   subtotal: z.number().int().positive(),
+  diskon: z.number().int().nonnegative().optional(),
+  coupon_id: z.uuid().optional(),
+  discount_percent: z.number().int().min(5).max(20).optional(),
   total_tagihan: z.number().int().positive(),
 });
 

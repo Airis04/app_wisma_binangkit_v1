@@ -10,22 +10,38 @@ import { config } from 'dotenv';
 
 config({ quiet: true });
 
+export class MigrationStartupError extends Error {
+  constructor(migration, cause) {
+    const sqlState = typeof cause?.code === 'string' && /^[0-9A-Z]{5}$/.test(cause.code) ? cause.code : null;
+    super(`Migration ${migration} gagal${sqlState ? ` (SQLSTATE ${sqlState})` : ''}.`, { cause });
+  }
+}
+
 export async function createEnvironment({ production = false, developmentArgs = ['--webpack'], bindHost = '127.0.0.1', envOverrides = {}, portOverride } = {}) {
   const source = new URL(process.env.DATABASE_URL);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(source.hostname)) {
     throw new Error('Pengujian hanya diizinkan melalui PostgreSQL lokal.');
   }
   const name = `wisma_pp_test_${Date.now()}_${randomBytes(3).toString('hex')}`;
+  let closed = false;
   const control = new Pool({ connectionString: source.toString() });
-  await control.query(`CREATE DATABASE "${name}"`);
+  const logPoolError = error => {
+    if (!closed) console.error('Koneksi idle PostgreSQL uji terputus.', error.code ?? 'PG_IDLE');
+  };
+  control.on('error', logPoolError);
+  try {
+    await control.query(`CREATE DATABASE "${name}"`);
+  } catch (error) {
+    await control.end();
+    throw error;
+  }
   const testUrl = new URL(source);
   testUrl.pathname = `/${name}`;
   // Fixture sengaja memakai zona non-UTC; aplikasi wajib membaca instant dengan benar.
   const pool = new Pool({ connectionString: testUrl.toString(), options: '-c timezone=Asia/Jakarta' });
+  pool.on('error', logPoolError);
   const root = path.resolve('../.tmp', name);
-  await mkdir(root, { recursive: true });
   let server;
-  let closed = false;
   let logs = '';
   async function close() {
     if (closed) return;
@@ -35,15 +51,23 @@ export async function createEnvironment({ production = false, developmentArgs = 
       else server.kill('SIGTERM');
       await Promise.race([new Promise((resolve) => server.once('exit', resolve)), delay(5000)]);
     }
-    await writeFile(path.join(root, 'server.log'), logs);
-    await pool.end();
-    await control.query(`DROP DATABASE "${name}" WITH (FORCE)`);
-    await control.end();
+    try {
+      await pool.end();
+      await control.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+    } finally {
+      await control.end();
+      await writeFile(path.join(root, 'server.log'), logs).catch(() => {});
+    }
   }
   try {
+  await mkdir(root, { recursive: true });
   const migrations = (await readdir('prisma/migrations')).filter((f) => /^\d/.test(f)).sort();
   for (const migration of migrations) {
-    await pool.query(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
+    try {
+      await pool.query(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
+    } catch (error) {
+      throw new MigrationStartupError(migration, error);
+    }
   }
   const password = randomBytes(18).toString('hex');
   const hash = await bcrypt.hash(password, 10);
@@ -162,7 +186,11 @@ export async function createEnvironment({ production = false, developmentArgs = 
   return { pool, root, request, login, upload, adminLogin, adminAction, adminCall, quote, reserve, env, password, base, server,
     close,
   };
-  } catch (error) { await close(); throw error; }
+  } catch (error) {
+    if (error instanceof MigrationStartupError) logs += `${error.message}\n`;
+    await close().catch(() => console.error('Pembersihan database sementara belum dapat diselesaikan.'));
+    throw error;
+  }
 }
 
 export function reservationInput(unit = 'UNT-900001', start = '2030-06-10', end = '2030-06-12') {

@@ -6,7 +6,7 @@ import { allocateReservation, ReservationError, PriceChangedError } from "@/lib/
 import { PricingError } from "@/lib/pricing";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const schema = z.object({ id_unit: z.string().trim().min(1).max(10), tgl_checkin: z.string(), tgl_checkout: z.string(), quote_token: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+const schema = z.object({ id_unit: z.string().trim().min(1).max(10), tgl_checkin: z.string(), tgl_checkout: z.string(), quote_token: z.string().regex(/^[a-f0-9]{64}$/).optional(), coupon_id: z.uuid().optional() });
 export async function POST(request: Request) {
   const auth = await requireMobileUser(request);
   if (!auth.ok) return auth.response;
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   const date = validasiInputTanggalReservasi(parsed.data);
   if (!date.ok) return jsonError(date.message);
   try {
-    const reservation = await allocateReservation({ id_user: auth.user.id_user, id_unit: parsed.data.id_unit, checkin: date.checkin, checkout: date.checkout, key, quoteToken: parsed.data.quote_token });
+    const reservation = await allocateReservation({ id_user: auth.user.id_user, id_unit: parsed.data.id_unit, checkin: date.checkin, checkout: date.checkout, key, quoteToken: parsed.data.quote_token, couponId: parsed.data.coupon_id });
     return jsonOk(formatReservasiMobile(reservation), { status: 201 });
   } catch (error) {
     if (error instanceof PriceChangedError) return Response.json({ ok: false, code: error.code, message: error.message, data: error.quote }, { status: 409 });

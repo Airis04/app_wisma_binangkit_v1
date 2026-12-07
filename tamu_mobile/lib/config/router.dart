@@ -9,6 +9,8 @@ import '../features/auth/presentation/onboarding_page.dart';
 import '../features/auth/presentation/splash_page.dart';
 import '../features/katalog/presentation/detail_unit_page.dart';
 import '../features/katalog/presentation/katalog_page.dart';
+import '../features/layanan/presentation/layanan_pages.dart';
+import '../features/layanan/presentation/guest_notices_page.dart';
 import '../features/pengaturan/presentation/pengaturan_page.dart';
 import '../features/reservasi/data/reservation_repository.dart';
 import '../features/reservasi/presentation/reservasi_page.dart';
@@ -78,6 +80,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      GoRoute(
+        path: '/pengaturan/profil',
+        builder: (context, state) => const EditAccountPage.profile(),
+      ),
+      GoRoute(
+        path: '/pengaturan/kata-sandi',
+        builder: (context, state) => const EditAccountPage.password(),
+      ),
       // Detail dapat dibuka dari shell maupun dari formulir di root Navigator.
       // Jangan push shell yang sama kembali di atas halaman root (go_router 14).
       GoRoute(
@@ -87,6 +97,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final initial = state.extra;
           return DetailRiwayatPage(
             idReservasi: id,
+            focusSchedule: state.uri.queryParameters['tindakan'] == 'jadwal',
             initialReservation:
                 initial is ReservationMobile && initial.idReservasi == id
                 ? initial
@@ -98,6 +109,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/unit/:idUnit',
         builder: (context, state) =>
             DetailUnitPage(idUnit: state.pathParameters['idUnit'] ?? ''),
+      ),
+      GoRoute(path: '/loyalitas', builder: (_, _) => const LoyaltyPage()),
+      GoRoute(path: '/notifikasi', builder: (_, _) => const NoticePage()),
+      GoRoute(
+        path: '/riwayat/:idReservasi/aduan',
+        builder: (_, state) =>
+            TicketPage(reservation: state.pathParameters['idReservasi']!),
       ),
       GoRoute(
         path: '/unit/:idUnit/pesan',
@@ -116,7 +134,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 class _AuthRefreshListenable extends ChangeNotifier {
   _AuthRefreshListenable(Ref ref) {
     _removeListener = ref
-        .listen<AuthState>(authControllerProvider, (_, __) => notifyListeners())
+        .listen(
+          authControllerProvider.select(
+            (auth) =>
+                (auth.isChecking, auth.isLoggedIn, auth.hasSeenOnboarding),
+          ),
+          (_, _) => notifyListeners(),
+        )
         .close;
   }
 

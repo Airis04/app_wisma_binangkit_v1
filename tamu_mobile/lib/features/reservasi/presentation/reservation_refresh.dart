@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
 import '../../katalog/data/unit_repository.dart';
+import '../../layanan/data/layanan_repository.dart';
 import '../data/reservation_repository.dart';
 
 /// Satu polling aplikasi, hanya saat foreground; halaman tidak membuat timer lain.
@@ -59,6 +60,16 @@ class _ReservationRefreshScopeState
       if (!ref.read(provider).isLoading) ref.invalidate(provider);
     } else if (path.first == 'riwayat' && path.length == 2) {
       final provider = reservationDetailProvider(path[1]);
+      if (!ref.read(provider).isLoading) ref.invalidate(provider);
+    }
+    if (path.isEmpty || path.first == 'notifikasi') {
+      if (!ref.read(guestNoticesProvider).isLoading) {
+        ref.invalidate(guestNoticesProvider);
+      }
+    } else if (path.length == 3 &&
+        path.first == 'riwayat' &&
+        path.last == 'aduan') {
+      final provider = guestTicketProvider(path[1]);
       if (!ref.read(provider).isLoading) ref.invalidate(provider);
     }
   }

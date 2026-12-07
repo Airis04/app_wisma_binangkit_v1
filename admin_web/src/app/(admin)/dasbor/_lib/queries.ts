@@ -1,11 +1,12 @@
 import prisma from "@/lib/prisma";
 import { proofUrl } from "@/lib/private-storage";
 import { readStoredPrice, type PriceSnapshot } from "@/lib/price-breakdown";
-import { getPaymentIncome } from "@/lib/payment-ledger";
+import { getPaymentTotals } from "@/lib/payment-ledger";
 
 export type DasborSummary = {
   pemasukan: number;
   pengeluaran: number;
+  refunds: number;
   laba_bersih: number;
 };
 
@@ -52,6 +53,10 @@ function startOfNextDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 }
 
+function calendarDay(date: Date) {
+  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+}
+
 function formatTanggalIndonesia(date: Date): string {
   const day = date.getDate();
   const monthIdx = date.getMonth();
@@ -67,8 +72,8 @@ export async function getDasborSummary(
   const monthStart = startDate ?? startOfMonth(now);
   const rangeEnd = endDate ? startOfNextDay(endDate) : startOfNextMonth(now);
 
-  const [pemasukan, pengeluaranAgg] = await Promise.all([
-    getPaymentIncome(monthStart, rangeEnd),
+  const [{ income: pemasukan, refunds }, pengeluaranAgg] = await Promise.all([
+    getPaymentTotals(calendarDay(monthStart), calendarDay(rangeEnd)),
     prisma.operationalCost.aggregate({
       _sum: { total_pengeluaran: true },
       where: {
@@ -82,7 +87,8 @@ export async function getDasborSummary(
   return {
     pemasukan,
     pengeluaran,
-    laba_bersih: pemasukan - pengeluaran,
+    refunds,
+    laba_bersih: pemasukan - pengeluaran - refunds,
   };
 }
 
@@ -95,8 +101,8 @@ export async function getTrenLaba(): Promise<TrenLabaPoint[]> {
     const monthStart = startOfMonth(targetMonth);
     const nextMonthStart = startOfNextMonth(targetMonth);
 
-    const [pemasukan, pengeluaranAgg] = await Promise.all([
-      getPaymentIncome(monthStart, nextMonthStart),
+    const [{ income: pemasukan, refunds }, pengeluaranAgg] = await Promise.all([
+      getPaymentTotals(calendarDay(monthStart), calendarDay(nextMonthStart)),
       prisma.operationalCost.aggregate({
         _sum: { total_pengeluaran: true },
         where: {
@@ -109,16 +115,16 @@ export async function getTrenLaba(): Promise<TrenLabaPoint[]> {
 
     result.push({
       bulan: NAMA_BULAN_PENDEK[targetMonth.getMonth()],
-      laba: pemasukan - pengeluaran,
+      laba: pemasukan - pengeluaran - refunds,
     });
   }
 
   return result;
 }
 
-export async function getReservasiPending(): Promise<ReservasiPending[]> {
+export async function getReservasiPending(unit?: string): Promise<ReservasiPending[]> {
   const rows = await prisma.reservation.findMany({
-    where: { status_pesanan: "Menunggu Konfirmasi", OR: [{ payment: null }, { payment: { channel: "MANUAL" } }] },
+    where: { ...(unit ? { id_unit: unit } : {}), status_pesanan: "Menunggu Konfirmasi", OR: [{ payment: null }, { payment: { channel: "MANUAL" } }] },
     orderBy: { created_at: "asc" },
     include: {
       user: { select: { nama_lengkap: true } },

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../config/theme.dart';
 import '../../../shared/widgets/wisma_brand_mark.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../layanan/presentation/guest_notices_page.dart';
 import '../../reservasi/data/reservation_repository.dart';
 import '../../reservasi/presentation/active_reservations_panel.dart';
 import '../data/unit_repository.dart';
@@ -36,6 +37,7 @@ class KatalogPage extends ConsumerWidget {
           style: TextStyle(color: theme.colorScheme.primary),
         ),
         actions: [
+          const GuestNoticeButton(),
           IconButton(
             tooltip: 'Pengaturan Akun',
             onPressed: () => context.push('/pengaturan'),

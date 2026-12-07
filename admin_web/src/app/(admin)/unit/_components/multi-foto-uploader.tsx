@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { CloudUpload, X, Star, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,24 @@ type Props = {
   removedExistingIds: number[];
   onRemoveExisting: (id: number) => void;
 };
+
+function LocalPhotoPreview({ file }: { file: File }) {
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const url = URL.createObjectURL(file);
+    queueMicrotask(() => {
+      if (active) setPreview({ file, url });
+    });
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  if (preview?.file !== file) return null;
+  return <Image src={preview.url} alt={file.name} fill unoptimized className="object-cover" />;
+}
 
 export default function MultiFotoUploader({
   newFiles,
@@ -106,10 +125,12 @@ export default function MultiFotoUploader({
               key={`existing-${foto.id}`}
               className="group relative aspect-square rounded-md overflow-hidden border border-gray-200"
             >
-              <img
+              <Image
                 src={foto.url}
                 alt={`Foto ${idx + 1}`}
-                className="w-full h-full object-cover"
+                fill
+                sizes="(min-width: 640px) 33vw, 50vw"
+                className="object-cover"
               />
               {idx === 0 && (
                 <span className="absolute top-1.5 left-1.5 flex items-center gap-1 bg-[#1E3A8A] text-white text-xs px-2 py-0.5 rounded-full">
@@ -129,18 +150,13 @@ export default function MultiFotoUploader({
           ))}
 
           {newFiles.map((file, idx) => {
-            const url = URL.createObjectURL(file);
             const isCover = isCoverNew && idx === 0;
             return (
               <div
                 key={`new-${idx}-${file.name}`}
                 className="group relative aspect-square rounded-md overflow-hidden border border-gray-200"
               >
-                <img
-                  src={url}
-                  alt={file.name}
-                  className="w-full h-full object-cover"
-                />
+                <LocalPhotoPreview file={file} />
                 {isCover && (
                   <span className="absolute top-1.5 left-1.5 flex items-center gap-1 bg-[#1E3A8A] text-white text-xs px-2 py-0.5 rounded-full">
                     <Star size={10} fill="currentColor" />

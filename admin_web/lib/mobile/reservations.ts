@@ -3,6 +3,8 @@ import { paymentView } from "@/lib/payment-view";
 
 import prisma from "@/lib/prisma";
 import { activeReservationWhere } from "@/lib/reservation-service";
+import { scheduleHoldOverlap } from "@/lib/schedule-slots";
+import { unitBlockOverlap } from "@/lib/unit-blocks";
 import { proofUrl } from "@/lib/private-storage";
 import { readStoredPrice } from "@/lib/price-breakdown";
 import { toDateOnly } from "@/lib/reservation-dates";
@@ -34,7 +36,7 @@ export async function cekKetersediaanUnit(input: {
     };
   }
 
-  if (unit.status_unit === "Perawatan") {
+  if (unit.status_unit === "Perawatan" || await unitBlockOverlap(prisma, input.id_unit, input.checkin, input.checkout)) {
     return {
       ok: true as const,
       available: false,
@@ -75,6 +77,10 @@ export async function cekKetersediaanUnit(input: {
     };
   }
 
+  if (await scheduleHoldOverlap(prisma, input.id_unit, input.checkin, input.checkout)) {
+    return { ok: true as const, available: false, reason: "SLOT_TERISI", message: "Tanggal ini sedang ditahan untuk perubahan jadwal", unit };
+  }
+
   return {
     ok: true as const,
     available: true,
@@ -111,6 +117,9 @@ export function formatReservasiMobile(
     bukti_bayar: reservasi.bukti_bayar ? proofUrl(reservasi.id_reservasi) : null,
     batas_pembayaran: reservasi.batas_pembayaran?.toISOString() ?? null,
     status_pesanan: reservasi.status_pesanan,
+    sumber: reservasi.source,
+    checkin_aktual: reservasi.checkin_actual?.toISOString() ?? null,
+    checkout_aktual: reservasi.checkout_actual?.toISOString() ?? null,
     created_at: reservasi.created_at.toISOString(),
     unit: reservasi.unit,
   };

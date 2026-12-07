@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 import prisma from "@/lib/prisma";
-import { formatRupiah } from "@/lib/format";
+import FinancialSummaryCard from "@/components/financial-summary-card";
 import { Button } from "@/components/ui/button";
 import FormCatatPengeluaran from "./_components/form-catat-pengeluaran";
 import TabelRiwayatPengeluaran from "./_components/tabel-riwayat-pengeluaran";
@@ -84,30 +84,6 @@ export default async function KeuanganPage({
   );
   const kategoriAktif = new Set(rows.map((row) => row.kategori_pengeluaran)).size;
 
-  const summaryItems = [
-    {
-      label: "Pengeluaran Periode",
-      value: formatRupiah(totalPengeluaran),
-      helper: "Dipakai hitung laba bersih",
-      icon: ArrowDownCircle,
-      className: "border-[#EF4444]/20 bg-[#EF4444]/10 text-[#EF4444]",
-    },
-    {
-      label: "Total Riwayat",
-      value: formatRupiah(totalPengeluaran),
-      helper: `${rows.length} catatan pengeluaran`,
-      icon: Wallet,
-      className: "border-[#1E3A8A]/20 bg-[#1E3A8A]/5 text-[#1E3A8A]",
-    },
-    {
-      label: "Kategori Terpakai",
-      value: kategoriAktif,
-      helper: "Utilitas, Pemeliharaan, Konsumsi",
-      icon: BarChart3,
-      className: "border-[#3B82F6]/20 bg-[#3B82F6]/10 text-[#3B82F6]",
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -124,26 +100,30 @@ export default async function KeuanganPage({
           </p>
         </div>
 
-        <div className="mt-5 grid gap-3 md:grid-cols-3">
-          {summaryItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.label}
-                className="rounded-lg border border-gray-200 bg-[#F9FAFB] p-4"
-              >
-                <div
-                  className={`mb-3 flex h-10 w-10 items-center justify-center rounded-lg border ${item.className}`}
-                >
-                  <Icon size={18} />
-                </div>
-                <p className="text-lg font-bold text-gray-900">{item.value}</p>
-                <p className="text-sm text-gray-600">{item.label}</p>
-                <p className="text-xs text-gray-500">{item.helper}</p>
-              </div>
-            );
-          })}
-        </div>
+        <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <FinancialSummaryCard
+            label="Pengeluaran Periode"
+            value={totalPengeluaran}
+            description="Dipakai untuk menghitung laba bersih"
+            icon={ArrowDownCircle}
+            tone="expense"
+          />
+          <FinancialSummaryCard
+            label="Total Riwayat"
+            value={totalPengeluaran}
+            description={`${rows.length} catatan pengeluaran`}
+            icon={Wallet}
+            tone="info"
+          />
+          <FinancialSummaryCard
+            label="Kategori Terpakai"
+            value={kategoriAktif}
+            valueFormat="count"
+            description="Utilitas, Pemeliharaan, Konsumsi"
+            icon={BarChart3}
+            tone="info"
+          />
+        </dl>
 
         <form
           method="GET"

@@ -10,10 +10,12 @@ import '../../../config/theme.dart';
 import '../../../shared/api/api_exception.dart';
 import '../../../shared/utils/format.dart';
 import '../../katalog/data/unit_repository.dart';
+import '../../layanan/data/layanan_repository.dart';
 import '../data/reservation_repository.dart';
 import '../data/reservation_inbox.dart';
 import 'active_reservations_panel.dart';
 import 'reservation_summary_card.dart';
+import 'stay_date_picker.dart';
 
 class ReservasiPage extends ConsumerStatefulWidget {
   const ReservasiPage({required this.idUnit, super.key});
@@ -29,6 +31,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
   DateTime? _checkout;
   String? _dateHint;
   AvailabilityResult? _availability;
+  GuestCoupon? _coupon;
   ReservationMobile? _pendingReservation;
   PriceBreakdown? _previousPrice;
   String? _priceChangeMessage;
@@ -54,30 +57,11 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
   }
 
   Future<void> _pickDate({required bool isCheckin}) async {
-    if (!isCheckin && _checkin == null) return;
-    final today = DateUtils.dateOnly(DateTime.now());
-    final earliestCheckout = _checkin == null
-        ? today
-        : DateUtils.addDaysToDate(_checkin!, 1);
-    final first = isCheckin || earliestCheckout.isBefore(today)
-        ? today
-        : earliestCheckout;
-    final last = DateUtils.addDaysToDate(today, isCheckin ? 365 : 366);
-    final preferred = isCheckin
-        ? _checkin ?? today
-        : _checkout ?? earliestCheckout;
-    final initial = preferred.isBefore(first)
-        ? first
-        : preferred.isAfter(last)
-        ? last
-        : preferred;
-
-    final picked = await showDatePicker(
-      context: context,
-      locale: const Locale('id', 'ID'),
-      initialDate: initial,
-      firstDate: first,
-      lastDate: last,
+    final picked = await pickStayDate(
+      context,
+      isCheckin: isCheckin,
+      checkin: _checkin,
+      checkout: _checkout,
     );
 
     if (!mounted || picked == null) return;
@@ -149,6 +133,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
             idUnit: unit.idUnit,
             checkin: _checkin!,
             checkout: _checkout!,
+            couponId: _coupon?.id,
           );
 
       if (!mounted) return;
@@ -194,6 +179,7 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
             checkout: _checkout!,
             quoteToken: _availability!.quoteToken!,
             idempotencyKey: _idempotencyKey,
+            couponId: _coupon?.id,
           );
       if (!mounted) return;
       if (reservation.statusPesanan == 'Batal') {
@@ -318,6 +304,17 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
           checkout: _checkout,
           dateHint: _dateHint,
           availability: _availability,
+          couponPicker: TextButton.icon(
+            onPressed: _isCheckingAvailability || _isSubmitting
+                ? null
+                : _pickCoupon,
+            icon: const Icon(Icons.local_offer_outlined),
+            label: Text(
+              _coupon == null
+                  ? 'Pilih kupon'
+                  : 'Kupon ${_coupon!.percent}% · Ganti',
+            ),
+          ),
           pendingReservation: currentReservation,
           existingReservationForDates: _reservationForSelectedDates(),
           requiresPriceApproval: _requiresPriceApproval,
@@ -339,6 +336,71 @@ class _ReservasiPageState extends ConsumerState<ReservasiPage> {
       ),
     );
   }
+
+  Future<void> _pickCoupon() async {
+    final choice = await showDialog<({GuestCoupon? coupon})>(
+      context: context,
+      builder: (_) => const _CouponPicker(),
+    );
+    if (!mounted || choice == null || choice.coupon?.id == _coupon?.id) return;
+    setState(() {
+      _coupon = choice.coupon;
+      _availability = null;
+      _requiresPriceApproval = false;
+      _previousPrice = null;
+      _priceChangeMessage = null;
+      _errorMessage = null;
+      _idempotencyKey = _newKey();
+    });
+  }
+}
+
+class _CouponPicker extends ConsumerWidget {
+  const _CouponPicker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => AlertDialog(
+    title: const Text('Kupon tersedia'),
+    scrollable: true,
+    content: ref
+        .watch(loyaltyAccountProvider)
+        .when(
+          loading: () => const SizedBox(
+            height: 56,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (_, _) => TextButton(
+            onPressed: () => ref.invalidate(loyaltyAccountProvider),
+            child: const Text('Muat ulang kupon'),
+          ),
+          data: (account) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (account.available.isEmpty)
+                const Text('Belum ada kupon yang bisa digunakan.'),
+              for (final coupon in account.available)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Potongan ${coupon.percent}%'),
+                  subtitle: Text(
+                    'Berlaku sampai ${formatTenggatPembayaran(coupon.expiresAt)}',
+                  ),
+                  onTap: () => Navigator.of(context).pop((coupon: coupon)),
+                ),
+            ],
+          ),
+        ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop((coupon: null)),
+        child: const Text('Tanpa kupon'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Tutup'),
+      ),
+    ],
+  );
 }
 
 class _ReservasiForm extends StatelessWidget {
@@ -348,6 +410,7 @@ class _ReservasiForm extends StatelessWidget {
     required this.checkout,
     required this.dateHint,
     required this.availability,
+    required this.couponPicker,
     required this.pendingReservation,
     required this.existingReservationForDates,
     required this.requiresPriceApproval,
@@ -367,6 +430,7 @@ class _ReservasiForm extends StatelessWidget {
   final DateTime? checkin, checkout;
   final String? dateHint;
   final AvailabilityResult? availability;
+  final Widget couponPicker;
   final ReservationMobile? pendingReservation, existingReservationForDates;
   final bool requiresPriceApproval;
   final PriceBreakdown? previousPrice;
@@ -417,6 +481,7 @@ class _ReservasiForm extends StatelessWidget {
             onPickCheckin: busy ? null : onPickCheckin,
             onPickCheckout: busy || checkin == null ? null : onPickCheckout,
           ),
+          Align(alignment: Alignment.centerLeft, child: couponPicker),
           const SizedBox(height: 12),
           ElevatedButton(
             onPressed: busy || !validDates ? null : onCheckAvailability,

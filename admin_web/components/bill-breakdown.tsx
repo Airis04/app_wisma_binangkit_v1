@@ -17,6 +17,7 @@ export default function BillBreakdown({ snapshot, total }: { snapshot: PriceSnap
           </table>
         </div>
         <div className="flex justify-between"><span>Subtotal</span><span>{formatRupiah(snapshot.subtotal)}</span></div>
+        {snapshot.diskon ? <div className="flex justify-between"><span>Potongan kupon</span><span>−{formatRupiah(snapshot.diskon)}</span></div> : null}
       </> : <p className="text-gray-500">Rincian tarif per malam tidak tersedia untuk pesanan lama. Total mengikuti tagihan saat pemesanan.</p>}
       <div className="flex justify-between gap-3 border-t border-gray-200 pt-2 font-bold"><span>Total tagihan</span><span>{formatRupiah(total)}</span></div>
     </div>

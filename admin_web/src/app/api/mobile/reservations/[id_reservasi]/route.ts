@@ -4,6 +4,10 @@ import { requireMobileUser } from "@/lib/mobile/auth";
 import { formatReservasiMobile } from "@/lib/mobile/reservations";
 import { expireHolds, reservationInclude } from "@/lib/reservation-service";
 import { reconcilePayment } from "@/lib/payment-service";
+import { guestCancellationView } from "@/lib/cancellation-service";
+import { appliedScheduleFunding } from "@/lib/refund-policy";
+import { scheduleView } from "@/lib/schedule-service";
+import { schedulePayment } from "@/lib/schedule-payment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,22 +26,10 @@ export async function GET(
 
   try {
     await expireHolds(prisma);
+    const include = { ...reservationInclude, schedule_changes: appliedScheduleFunding };
     let reservasi = await prisma.reservation.findUnique({
       where: { id_reservasi },
-      include: {
-        ...reservationInclude,
-        unit: {
-          select: {
-            id_unit: true,
-            nama_unit: true,
-            kategori: true,
-            harga_per_malam: true,
-            kapasitas: true,
-            foto_unit: true,
-            status_unit: true,
-          },
-        },
-      },
+      include,
     });
 
     if (!reservasi || reservasi.id_user !== auth.user.id_user) {
@@ -46,9 +38,23 @@ export async function GET(
 
     if (reservasi.payment?.channel === "MIDTRANS") {
       try { await reconcilePayment(id_reservasi); } catch { /* Data sebelumnya tetap; error diagnostik tersimpan tanpa credential. */ }
-      reservasi = await prisma.reservation.findUniqueOrThrow({ where: { id_reservasi }, include: reservationInclude });
+      reservasi = await prisma.reservation.findUniqueOrThrow({ where: { id_reservasi }, include });
     }
-    return jsonOk(formatReservasiMobile(reservasi, true), { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
+    let schedule = await scheduleView(id_reservasi, auth.user.id_user);
+    if (schedule?.request?.checkout_url) {
+      try {
+        await schedulePayment(id_reservasi, schedule.request.id, auth.user.id_user, "check");
+        schedule = await scheduleView(id_reservasi, auth.user.id_user);
+        reservasi = await prisma.reservation.findUniqueOrThrow({ where: { id_reservasi }, include });
+      } catch { /* Pemeriksaan manual dan webhook masih tersedia. */ }
+    }
+    const cancellation = await guestCancellationView(reservasi).catch(() => {
+      console.error("Gagal mengambil data pembatalan untuk detail reservasi.");
+      return { eligible: false, enabled: false, reason_code: "LOAD_FAILED",
+        reason: "Informasi pembatalan belum dapat dimuat. Coba muat ulang." };
+    });
+    return jsonOk({ ...formatReservasiMobile(reservasi, true), cancellation, schedule },
+      { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
   } catch (err) {
     console.error("Gagal mengambil detail reservasi:", err);
     return jsonError("Gagal mengambil detail reservasi", 500);

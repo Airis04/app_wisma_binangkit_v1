@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../config/theme.dart';
+
 enum StatusTone {
   positive,
   attention,
@@ -10,12 +12,12 @@ enum StatusTone {
   ({Color background, Color foreground}) colors(ColorScheme scheme) =>
       switch (this) {
         positive => (
-          background: scheme.secondaryContainer,
-          foreground: scheme.onSecondaryContainer,
+          background: AppColors.successContainer,
+          foreground: AppColors.onSuccessContainer,
         ),
         attention => (
-          background: scheme.tertiaryContainer,
-          foreground: scheme.onTertiaryContainer,
+          background: AppColors.attentionContainer,
+          foreground: AppColors.onAttentionContainer,
         ),
         informational => (
           background: scheme.primaryContainer,

@@ -1,9 +1,11 @@
-import { CalendarDays, CheckCircle2, Clock3, Home, Search } from "lucide-react";
+import { CalendarDays, CheckCircle2, Home, Search } from "lucide-react";
+import { activeScheduleHold } from "@/lib/schedule-slots";
 
 import prisma from "@/lib/prisma";
 import { readStoredPrice } from "@/lib/price-breakdown";
 import { formatRupiah } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { AdminFlowNav } from "@/components/admin-flow-nav";
 import PemesananView from "./_components/pemesanan-view";
 
 type PemesananPageProps = {
@@ -66,7 +68,7 @@ export default async function PemesananPage({
     ? params.kategori
     : "Semua";
 
-  const [units, reservations] = await Promise.all([
+  const [units, reservations, holds, blocks] = await Promise.all([
     prisma.unit.findMany({
       where:
         selectedKategori === "Semua"
@@ -91,6 +93,19 @@ export default async function PemesananPage({
         unit: { select: { nama_unit: true } },
       },
     }),
+    prisma.scheduleChange.findMany({
+      where: {
+        ...activeScheduleHold(), new_checkin: { lt: startOfNextDay(sampai) }, new_checkout: { gt: dari },
+        reservation: { status_pesanan: "Selesai", ...(selectedKategori === "Semua" ? {} : { unit: { kategori: selectedKategori } }) },
+      },
+      include: { reservation: { include: { user: { select: { nama_lengkap: true, no_telepon: true } }, unit: { select: { nama_unit: true } } } } },
+    }),
+    prisma.unitBlock.findMany({
+      where: {
+        released_at: null, starts_on: { lt: startOfNextDay(sampai) }, ends_on: { gt: dari },
+        ...(selectedKategori === "Semua" ? {} : { unit: { kategori: selectedKategori } }),
+      }, include: { unit: { select: { nama_unit: true } } },
+    }),
   ]);
 
   const events = reservations.map((r) => ({
@@ -104,7 +119,24 @@ export default async function PemesananPage({
     total_tagihan: r.total_tagihan,
     rincian_harga: readStoredPrice(r.rincian_harga),
     status_pesanan: r.status_pesanan,
+    source: r.source,
+    note: r.operational_note,
+    stay: r.checkout_actual ? "Selesai menginap" : r.checkin_actual ? "Sedang menginap" : null,
   }));
+  for (const hold of holds) {
+    events.push({
+      id_reservasi: hold.id_reservasi, id_unit: hold.reservation.id_unit,
+      nama_unit: hold.reservation.unit.nama_unit, nama_tamu: hold.reservation.user.nama_lengkap,
+      no_telepon: hold.reservation.user.no_telepon, tgl_checkin: hold.new_checkin, tgl_checkout: hold.new_checkout,
+      total_tagihan: hold.new_total, rincian_harga: readStoredPrice(hold.new_price), status_pesanan: "Ditahan untuk perubahan",
+      source: "HOLD", note: null, stay: null,
+    });
+  }
+  for (const block of blocks) {
+    events.push({ id_reservasi: block.id, id_unit: block.id_unit, nama_unit: block.unit.nama_unit,
+      nama_tamu: "Pemeliharaan", no_telepon: "", tgl_checkin: block.starts_on, tgl_checkout: block.ends_on,
+      total_tagihan: 0, rincian_harga: null, status_pesanan: "Blok pemeliharaan", source: "BLOCK", note: block.reason, stay: null });
+  }
 
   const totalPendapatan = reservations.reduce(
     (sum, reservation) => sum + reservation.total_tagihan,
@@ -128,37 +160,25 @@ export default async function PemesananPage({
       className: "bg-[#1E3A8A]/5 text-[#1E3A8A] border-[#1E3A8A]/20",
     },
     {
-      label: "Pendapatan Terkunci",
+      label: "Nilai tagihan reservasi",
       value: formatRupiah(totalPendapatan),
       icon: CalendarDays,
-      helper: "Pembayaran disetujui",
+      helper: "Tagihan tercatat pada kalender",
       className: "bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/20",
     },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#1E3A8A]">
-              <Clock3 size={14} />
-              Kalender Operasional
-            </p>
-            <h1 className="mt-2 text-2xl font-bold text-gray-900">
-              Pemesanan
-            </h1>
-            <p className="mt-1 max-w-3xl text-sm text-gray-500">
-              Pantau ketersediaan unit dalam tampilan kalender bulanan. Pita
-              merah menunjukkan tanggal yang sudah terisi reservasi dengan
-              pembayaran yang sudah disetujui. Ini bukan status selesai menginap.
-            </p>
-          </div>
-        </div>
+      <h1 className="text-2xl font-bold text-slate-950 sm:text-3xl">Pemesanan</h1>
+      <AdminFlowNav group="reservations" current="/pemesanan" />
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
 
+        <details>
+          <summary className="cursor-pointer py-1 text-sm font-semibold text-blue-950">Ubah rentang tanggal atau kategori</summary>
         <form
           method="GET"
-          className="mt-5 grid gap-3 rounded-lg border border-gray-200 bg-[#F9FAFB] p-4 lg:grid-cols-[1fr_1fr_1fr_auto]"
+          className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
         >
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">
@@ -211,11 +231,12 @@ export default async function PemesananPage({
             </Button>
           </div>
         </form>
+        </details>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-600">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
           <CalendarDays size={16} className="text-[#1E3A8A]" />
           <span>
-            Periode pemesanan:{" "}
+            Periode kalender{" "}
             <strong className="text-gray-900">
               {formatTanggalIndonesia(dari)}
             </strong>{" "}
@@ -233,13 +254,17 @@ export default async function PemesananPage({
           </span>
         </div>
 
-        <div className="mt-5 grid gap-3 md:grid-cols-3">
+      </div>
+
+      <PemesananView units={units} events={events} />
+
+      <div className="grid gap-3 md:grid-cols-3">
           {summaryItems.map((item) => {
             const Icon = item.icon;
             return (
               <div
                 key={item.label}
-                className="rounded-lg border border-gray-200 bg-[#F9FAFB] p-4"
+                className="rounded-xl border border-slate-200 bg-white p-4"
               >
                 <div
                   className={`mb-3 flex h-10 w-10 items-center justify-center rounded-lg border ${item.className}`}
@@ -252,10 +277,7 @@ export default async function PemesananPage({
               </div>
             );
           })}
-        </div>
       </div>
-
-      <PemesananView units={units} events={events} />
     </div>
   );
 }

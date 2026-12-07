@@ -24,18 +24,18 @@ type Props = {
 
 export default function TrenLabaChart({ data }: Props) {
   return (
-    <Card className="border-gray-200 shadow-sm">
+    <Card className="border-slate-200">
       <CardHeader>
         <div className="flex flex-col gap-1">
           <CardTitle className="text-lg font-bold text-gray-900">
             Tren Laba Bersih
           </CardTitle>
-          <p className="text-sm text-gray-500">
-            Perkembangan laba bersih 12 bulan terakhir.
+          <p className="text-sm text-slate-600">
+            Laba bersih semua unit selama 12 bulan terakhir.
           </p>
         </div>
       </CardHeader>
-      <CardContent className="h-[280px] pl-2">
+      <CardContent role="region" aria-label="Tren laba bersih 12 bulan" className="h-[230px] pl-2 sm:h-[280px]">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={data}
@@ -54,13 +54,13 @@ export default function TrenLabaChart({ data }: Props) {
             />
             <XAxis
               dataKey="bulan"
-              stroke="#9CA3AF"
+              stroke="#475569"
               fontSize={12}
               tickLine={false}
               axisLine={false}
             />
             <YAxis
-              stroke="#9CA3AF"
+              stroke="#475569"
               fontSize={12}
               tickLine={false}
               axisLine={false}
@@ -88,9 +88,10 @@ export default function TrenLabaChart({ data }: Props) {
             <Area
               type="monotone"
               dataKey="laba"
-              stroke="#3B82F6"
+              stroke="#1E3A8A"
               strokeWidth={2}
               fill="url(#grad-laba)"
+              isAnimationActive={false}
             />
           </AreaChart>
         </ResponsiveContainer>

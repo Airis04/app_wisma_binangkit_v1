@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/env.dart';
 import '../../../shared/api/api_exception.dart';
 import '../../../shared/api/dio_client.dart';
+import 'reservation_cancellation.dart';
+import 'reservation_schedule.dart';
 import '../../auth/application/auth_controller.dart';
 
 class NightlyPrice {
@@ -33,11 +35,13 @@ class PriceBreakdown {
     required this.rincianMalam,
     required this.subtotal,
     required this.totalTagihan,
+    this.discount = 0,
   });
   final int jumlahMalam;
   final List<NightlyPrice> rincianMalam;
   final int subtotal;
   final int totalTagihan;
+  final int discount;
   factory PriceBreakdown.fromJson(Map<String, dynamic> json) => PriceBreakdown(
     jumlahMalam: json['jumlah_malam'] as int,
     rincianMalam: (json['rincian_malam'] as List)
@@ -48,6 +52,7 @@ class PriceBreakdown {
         .toList(),
     subtotal: json['subtotal'] as int,
     totalTagihan: json['total_tagihan'] as int,
+    discount: json['diskon'] as int? ?? 0,
   );
 }
 
@@ -79,6 +84,16 @@ class ReservationMobile {
     this.rincianHarga,
     this.payment,
     this.automaticPaymentAvailable = false,
+    this.cancellation,
+    this.cancellationLabel,
+    this.cancellationPending = false,
+    this.schedule,
+    this.scheduleLabel,
+    this.scheduleStatus,
+    this.scheduleDeadline,
+    this.scheduleNeedsReview = false,
+    this.stayStatus,
+    this.source,
   });
 
   final String idReservasi;
@@ -97,11 +112,20 @@ class ReservationMobile {
   final PriceBreakdown? rincianHarga;
   final PaymentInfo? payment;
   final bool automaticPaymentAvailable;
+  final CancellationInfo? cancellation;
+  final String? cancellationLabel;
+  final bool cancellationPending;
+  final ScheduleInfo? schedule;
+  final String? scheduleLabel, scheduleStatus;
+  final DateTime? scheduleDeadline;
+  final bool scheduleNeedsReview;
+  final String? stayStatus, source;
   String get statusDisplay =>
       statusPesanan == 'Selesai' ? 'Terkonfirmasi' : statusPesanan;
 
   factory ReservationMobile.fromJson(Map<String, dynamic> json) {
     final unitJson = json['unit'];
+    final cancellation = json['cancellation'];
 
     return ReservationMobile(
       idReservasi: json['id_reservasi'] as String,
@@ -110,6 +134,22 @@ class ReservationMobile {
       tglCheckout: DateTime.parse(json['tgl_checkout'] as String),
       totalTagihan: json['total_tagihan'] as int,
       automaticPaymentAvailable: json['pembayaran_otomatis_tersedia'] == true,
+      cancellation: cancellation is Map<String, dynamic>
+          ? CancellationInfo.fromJson(cancellation)
+          : null,
+      cancellationLabel: json['cancellation_label'] as String?,
+      cancellationPending: json['cancellation_pending'] == true,
+      schedule: json['schedule'] is Map<String, dynamic>
+          ? ScheduleInfo.fromJson(json['schedule'] as Map<String, dynamic>)
+          : null,
+      scheduleLabel: json['schedule_label'] as String?,
+      scheduleStatus: json['schedule_status'] as String?,
+      scheduleDeadline: DateTime.tryParse(
+        json['schedule_deadline'] as String? ?? '',
+      ),
+      scheduleNeedsReview: json['schedule_needs_review'] == true,
+      stayStatus: json['status_menginap'] as String?,
+      source: json['sumber'] as String?,
       payment: json['pembayaran'] is Map<String, dynamic>
           ? PaymentInfo.fromJson(json['pembayaran'] as Map<String, dynamic>)
           : null,
@@ -292,6 +332,29 @@ class ReservationRepository {
 
   final Dio _dio;
 
+  Future<Map<String, dynamic>> scheduleAction(
+    String reservation,
+    String action, {
+    DateTime? checkin,
+    DateTime? checkout,
+    String? token,
+    String? requestId,
+    String? key,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/mobile/reservations/$reservation/schedule',
+      options: key == null ? null : Options(headers: {'Idempotency-Key': key}),
+      data: {
+        'action': action,
+        if (checkin != null) 'tgl_checkin': _dateOnly(checkin),
+        if (checkout != null) 'tgl_checkout': _dateOnly(checkout),
+        if (token != null) 'token': token,
+        if (requestId != null) 'id': requestId,
+      },
+    );
+    return _readData(response.data);
+  }
+
   Future<ReservationMobile> choosePayment(String id, String channel) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/mobile/reservations/$id/payments',
@@ -326,6 +389,7 @@ class ReservationRepository {
     required String idUnit,
     required DateTime checkin,
     required DateTime checkout,
+    String? couponId,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/mobile/reservations/check-availability',
@@ -333,6 +397,7 @@ class ReservationRepository {
         'id_unit': idUnit,
         'tgl_checkin': _dateOnly(checkin),
         'tgl_checkout': _dateOnly(checkout),
+        if (couponId != null) 'coupon_id': couponId,
       },
     );
 
@@ -345,6 +410,7 @@ class ReservationRepository {
     required DateTime checkout,
     required String quoteToken,
     String? idempotencyKey,
+    String? couponId,
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -359,6 +425,7 @@ class ReservationRepository {
           'tgl_checkin': _dateOnly(checkin),
           'tgl_checkout': _dateOnly(checkout),
           'quote_token': quoteToken,
+          if (couponId != null) 'coupon_id': couponId,
         },
       );
 
@@ -428,6 +495,25 @@ class ReservationRepository {
     );
 
     return ReservationMobile.fromJson(_readData(response.data));
+  }
+
+  Future<CancellationInfo> submitCancellation({
+    required String id,
+    required String reason,
+    required String key,
+    required int expectedRefund,
+    RefundDestination? destination,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/mobile/reservations/$id/cancellation',
+      data: {
+        'reason': reason,
+        'expected_refund': expectedRefund,
+        if (destination != null) 'refund_destination': destination.toJson(),
+      },
+      options: Options(headers: {'Idempotency-Key': key}),
+    );
+    return CancellationInfo.fromJson(_readData(response.data));
   }
 
   Map<String, dynamic> _readData(Map<String, dynamic>? body) {

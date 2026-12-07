@@ -2,21 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  CalendarDays,
-  CheckCircle2,
-  Eye,
-  Home,
-  Loader2,
-  ReceiptText,
-  UserRound,
-  XCircle,
-} from "lucide-react";
-import { toast } from "sonner";
+import { ChevronDown, Eye } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -25,14 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { formatRupiah } from "@/lib/format";
 import type { PriceSnapshot } from "@/lib/price-breakdown";
 import BillBreakdown from "@/components/bill-breakdown";
@@ -56,192 +36,103 @@ type ConfirmAction = {
 
 type Props = {
   data: ReservasiPending[];
+  unitLabel: string;
 };
 
-export default function TabelVerifikasiPembayaran({ data }: Props) {
+export default function TabelVerifikasiPembayaran({ data, unitLabel }: Props) {
   const router = useRouter();
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  function review(type: ConfirmAction["type"], reservasi: ReservasiPending) {
+    setFeedback(null);
+    setConfirmAction({ type, reservasi });
+  }
 
   function handleConfirm() {
     if (!confirmAction) return;
     const { type, reservasi } = confirmAction;
 
     startTransition(async () => {
-      const result =
-        type === "setujui"
+      try {
+        const result = type === "setujui"
           ? await setujuiReservasi(reservasi.id_reservasi)
           : await tolakReservasi(reservasi.id_reservasi);
-
-      if (!result.ok) {
-        toast.error(result.message);
-        return;
+        setFeedback(result);
+        if (result.ok) {
+          setConfirmAction(null);
+          router.refresh();
+        }
+      } catch {
+        setFeedback({ ok: false, message: "Keputusan belum dapat disimpan. Coba lagi." });
       }
-
-      if (type === "setujui") {
-        toast.success(result.message);
-      } else {
-        toast.error(result.message);
-      }
-
-      setConfirmAction(null);
-      router.refresh();
     });
   }
 
   return (
-    <Card className="overflow-hidden border-gray-200 shadow-sm">
-      <CardHeader className="border-b border-gray-200 bg-white">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <CardTitle className="text-lg font-bold text-gray-900">
-              Verifikasi Pembayaran
-            </CardTitle>
-            <p className="mt-1 text-sm text-gray-500">
-              Cek bukti transfer tamu, lalu setujui atau tolak pembayaran.
-            </p>
-          </div>
-          <Badge className="w-fit rounded-md bg-[#1E3A8A]/10 px-3 py-1.5 text-[#1E3A8A] hover:bg-[#1E3A8A]/10">
-            {data.length} menunggu verifikasi
-          </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="p-0">
-        {data.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-[#10B981]/10">
-              <CheckCircle2 className="h-6 w-6 text-[#10B981]" />
-            </div>
-            <p className="mt-4 font-semibold text-gray-900">
-              Tidak ada pembayaran yang perlu diverifikasi.
-            </p>
-            <p className="mt-1 max-w-md text-sm text-gray-500">
-              Pesanan baru dari mobile akan muncul otomatis di tabel ini setelah
-              tamu mengunggah bukti pembayaran.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-[#F9FAFB] hover:bg-[#F9FAFB]">
-                  <TableHead className="w-36">Reservasi</TableHead>
-                  <TableHead>Nama Tamu</TableHead>
-                  <TableHead>Unit</TableHead>
-                  <TableHead>Tanggal</TableHead>
-                  <TableHead className="text-right">Total Tagihan</TableHead>
-                  <TableHead className="w-32">Bukti Bayar</TableHead>
-                  <TableHead className="w-52 text-center">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.map((row) => (
-                  <TableRow key={row.id_reservasi} className="align-top">
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <ReceiptText className="h-4 w-4 text-[#1E3A8A]" />
-                        <span className="font-mono text-xs font-semibold text-gray-700">
-                          {row.id_reservasi}
-                        </span>
-                      </div>
-                      <Badge className="mt-2 rounded-md bg-[#3B82F6]/10 text-[#3B82F6] hover:bg-[#3B82F6]/10">
-                        Menunggu
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2 font-medium text-gray-900">
-                        <UserRound className="h-4 w-4 text-gray-400" />
-                        {row.nama_tamu}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2 text-gray-700">
-                        <Home className="h-4 w-4 text-gray-400" />
-                        {row.nama_unit}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-start gap-2 text-sm text-gray-700">
-                        <CalendarDays className="mt-0.5 h-4 w-4 text-gray-400" />
-                        <span>
-                          {row.tgl_checkin}
-                          <span className="mx-1 text-gray-400">sampai</span>
-                          {row.tgl_checkout}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right font-bold text-gray-900">
-                      {formatRupiah(row.total_tagihan)}
-                      <details className="mt-2 max-w-md text-left font-normal"><summary className="cursor-pointer text-xs text-[#1E3A8A]">Rincian tagihan</summary><div className="mt-2 min-w-72"><BillBreakdown snapshot={row.rincian_harga} total={row.total_tagihan} /></div></details>
-                    </TableCell>
-                    <TableCell>
-                      {row.bukti_bayar ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="border-[#1E3A8A]/25 text-[#1E3A8A] hover:bg-[#1E3A8A]/5 hover:text-[#1E3A8A]"
-                          onClick={() => window.open(row.bukti_bayar!, "_blank")}
-                        >
-                          <Eye className="mr-1 h-4 w-4" />
-                          Lihat
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-gray-400">Belum ada</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-center gap-2">
-                        <Button
-                          size="sm"
-                          className="bg-[#1E3A8A] text-white hover:bg-[#162d6e]"
-                          onClick={() =>
-                            setConfirmAction({ type: "setujui", reservasi: row })
-                          }
-                        >
-                          <CheckCircle2 className="mr-1 h-4 w-4" />
-                          Setujui
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="border-[#EF4444] text-[#EF4444] hover:bg-[#EF4444]/5 hover:text-[#EF4444]"
-                          onClick={() =>
-                            setConfirmAction({ type: "tolak", reservasi: row })
-                          }
-                        >
-                          <XCircle className="mr-1 h-4 w-4" />
-                          Tolak
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </CardContent>
+    <section id="verifikasi-pembayaran" aria-labelledby="judul-verifikasi" tabIndex={-1} className="rounded-xl border bg-white">
+      <header className="space-y-1 border-b px-4 py-3 sm:px-6">
+        <h2 id="judul-verifikasi" className="text-lg font-bold text-slate-950">Verifikasi Pembayaran</h2>
+        <p className="text-sm text-slate-600">{unitLabel} · Antrean diperbarui otomatis</p>
+        {feedback?.ok && <p role="status" className="text-sm font-medium text-emerald-800">{feedback.message}</p>}
+      </header>
+      {data.length === 0 ? (
+        <p className="px-4 py-4 text-sm text-slate-700 sm:px-6">Tidak ada pembayaran yang perlu diverifikasi.</p>
+      ) : (
+        <ul className="divide-y">
+          {data.map((row) => (
+            <li key={row.id_reservasi} className="grid min-w-0 gap-3 px-4 py-4 sm:px-6 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <div className="min-w-0 space-y-1 text-sm text-slate-700 [overflow-wrap:anywhere]">
+                <h3 className="font-semibold text-slate-950">{row.id_reservasi} · {row.nama_unit}</h3>
+                <p>{row.nama_tamu}</p>
+                <p>{row.tgl_checkin} – {row.tgl_checkout}</p>
+              </div>
+              <div className="min-w-0 text-sm">
+                <p className="font-semibold tabular-nums text-slate-950 [overflow-wrap:anywhere]">{formatRupiah(row.total_tagihan)}</p>
+                <details className="group mt-1">
+                  <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-[#1E3A8A] underline underline-offset-4">
+                    <ChevronDown aria-hidden className="size-4 group-open:rotate-180" /> Rincian tagihan
+                  </summary>
+                  <BillBreakdown snapshot={row.rincian_harga} total={row.total_tagihan} />
+                </details>
+              </div>
+              <div className="flex flex-wrap items-start gap-2 md:col-span-2 xl:col-span-1">
+                {row.bukti_bayar ? (
+                  <Button asChild variant="outline" className="min-h-11">
+                    <a href={row.bukti_bayar} target="_blank" rel="noopener noreferrer">
+                      <Eye aria-hidden /> Lihat bukti<span className="sr-only"> {row.id_reservasi} (tab baru)</span>
+                    </a>
+                  </Button>
+                ) : <span className="text-sm text-slate-600">Bukti belum tersedia</span>}
+                <Button className="min-h-11" onClick={() => review("setujui", row)}>
+                  Setujui<span className="sr-only"> pembayaran {row.id_reservasi}</span>
+                </Button>
+                <Button variant="outline" className="min-h-11 text-red-800" onClick={() => review("tolak", row)}>
+                  Tolak<span className="sr-only"> pembayaran {row.id_reservasi}</span>
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <Dialog
         open={confirmAction !== null}
         onOpenChange={(open) => !open && !isPending && setConfirmAction(null)}
       >
-        <DialogContent className="rounded-md">
+        <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {confirmAction?.type === "setujui"
-                ? "Setujui Pembayaran?"
-                : "Tolak Pembayaran?"}
+                ? "Setujui pembayaran transfer"
+                : "Tolak pembayaran transfer"}
             </DialogTitle>
             <DialogDescription className="pt-2">
               {confirmAction?.type === "setujui" ? (
                 <>
                   Reservasi <strong>{confirmAction?.reservasi.id_reservasi}</strong>{" "}
-                  atas nama{" "}
-                  <strong>{confirmAction?.reservasi.nama_tamu}</strong> akan
-                  ditandai <strong>Selesai</strong>. Slot tanggal di unit{" "}
-                  {confirmAction?.reservasi.nama_unit} akan terkunci dan tidak
-                  bisa dipesan lagi.
+                  atas nama <strong>{confirmAction?.reservasi.nama_tamu}</strong> akan terkonfirmasi.
                 </>
               ) : (
                 <>
@@ -252,36 +143,31 @@ export default function TabelVerifikasiPembayaran({ data }: Props) {
               )}
             </DialogDescription>
           </DialogHeader>
+          {confirmAction && <dl className="space-y-2 text-sm text-slate-700">
+            <div><dt className="font-semibold">Unit dan jadwal</dt><dd>{confirmAction.reservasi.nama_unit} · {confirmAction.reservasi.tgl_checkin} – {confirmAction.reservasi.tgl_checkout}</dd></div>
+            <div><dt className="font-semibold">Total tagihan</dt><dd>{formatRupiah(confirmAction.reservasi.total_tagihan)}</dd></div>
+          </dl>}
+          {feedback && !feedback.ok && <p role="alert" className="text-sm text-red-800">{feedback.message}</p>}
           <DialogFooter>
             <Button
               variant="outline"
+              className="min-h-11"
               onClick={() => setConfirmAction(null)}
               disabled={isPending}
             >
               Batal
             </Button>
-            {confirmAction?.type === "setujui" ? (
-              <Button
-                className="bg-[#1E3A8A] hover:bg-[#162d6e] text-white"
-                onClick={handleConfirm}
-                disabled={isPending}
-              >
-                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Ya, Setujui
-              </Button>
-            ) : (
-              <Button
-                className="bg-[#EF4444] hover:bg-[#dc2626] text-white"
-                onClick={handleConfirm}
-                disabled={isPending}
-              >
-                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Ya, Tolak
-              </Button>
-            )}
+            <Button
+              variant={confirmAction?.type === "tolak" ? "destructive" : "default"}
+              className={confirmAction?.type === "tolak" ? "min-h-11 bg-red-700 text-white hover:bg-red-800" : "min-h-11"}
+              onClick={handleConfirm}
+              disabled={isPending}
+            >
+              {isPending ? "Menyimpan…" : confirmAction?.type === "setujui" ? "Setujui pembayaran" : "Tolak pembayaran"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </section>
   );
 }

@@ -5,6 +5,10 @@ import { DAY_MS, MAX_NIGHTS, hitungMalam, toDateOnly } from "./reservation-dates
 
 export class PricingError extends Error {}
 
+export function applyDiscount(price: PriceSnapshot, id: string, percent: number): PriceSnapshot {
+  const diskon = Math.min(price.subtotal - 1, Math.floor(price.subtotal * percent / 100));
+  return { ...price, coupon_id: id, discount_percent: percent, diskon, total_tagihan: price.subtotal - diskon };
+}
 // Satu query mengambil semua aturan yang beririsan; tidak ada query per malam.
 export async function calculateUnitPrice(
   db: Prisma.TransactionClient,
@@ -39,6 +43,7 @@ function quoteToken(idUnit: string, snapshot: PriceSnapshot) {
   // dengan nominal sama tidak memerlukan persetujuan harga lagi.
   return createHmac("sha256", secret).update(JSON.stringify({
     unit: idUnit, malam: snapshot.rincian_malam.map((line) => [line.tanggal, line.tarif]), total: snapshot.total_tagihan,
+    ...(snapshot.coupon_id ? { coupon: snapshot.coupon_id, percent: snapshot.discount_percent } : {}),
   })).digest("hex");
 }
 

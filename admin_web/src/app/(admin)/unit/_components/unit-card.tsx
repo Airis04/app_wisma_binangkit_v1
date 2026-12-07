@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   Users,
@@ -74,10 +75,12 @@ export default function UnitCard({ unit }: Props) {
       <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-stretch">
         <div className="relative flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#F9FAFB] lg:h-auto lg:w-56">
           {unit.foto_unit ? (
-            <img
+            <Image
               src={unit.foto_unit}
               alt={unit.nama_unit}
-              className="w-full h-full object-cover"
+              fill
+              sizes="(min-width: 1024px) 224px, 100vw"
+              className="object-cover"
             />
           ) : (
             <ImageOff size={34} className="text-gray-400" />

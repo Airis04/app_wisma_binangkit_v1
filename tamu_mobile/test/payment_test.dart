@@ -106,6 +106,7 @@ class PaymentRepository extends ReservationRepository {
     required DateTime checkout,
     required String quoteToken,
     String? idempotencyKey,
+    String? couponId,
   }) async {
     creates++;
     throw StateError('Pembayaran tidak boleh membuat reservasi');

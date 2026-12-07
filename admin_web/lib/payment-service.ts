@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { PaymentAttempt, Prisma, Reservation } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { lockUnit, expireHolds, activeReservationWhere } from "./reservation-service";
+import { scheduleHoldOverlap } from "./schedule-slots";
+import { unitBlockOverlap } from "./unit-blocks";
+import { couponClaimValid } from "./loyalty";
 import { claimManualPayment } from "./payment-ledger";
 import { createSnap, getProviderStatus, midtransConfig, MIN_SNAP_REMAINING_MS, PaymentError, providerPaidTime, isCreateRejected, paymentTrace, type ProviderStatus } from "./midtrans";
 
@@ -129,7 +132,6 @@ export async function applyProviderStatus(idPayment: string, status: ProviderSta
     const payment = await tx.paymentAttempt.findUniqueOrThrow({ where: { id_payment: idPayment } });
     const reservation = await tx.reservation.findUniqueOrThrow({ where: { id_reservasi: payment.id_reservasi } });
     validateIdentity(payment, status);
-    if (payment.expected_amount !== reservation.total_tagihan) throw new PaymentError("Snapshot nominal tidak cocok", 422, "PAYMENT_MISMATCH");
     if (payment.status === "PAID") {
       // Status lama tidak dapat menurunkan pemasukan/konfirmasi yang sudah tercatat.
       if (["refund", "partial_refund", "chargeback", "partial_chargeback"].includes(status.transaction_status)) {
@@ -137,6 +139,7 @@ export async function applyProviderStatus(idPayment: string, status: ProviderSta
       }
       return;
     }
+    if (payment.expected_amount !== reservation.total_tagihan) throw new PaymentError("Snapshot nominal tidak cocok", 422, "PAYMENT_MISMATCH");
     const fraud = status.fraud_status;
     const paid = status.status_code === "200" && (status.transaction_status === "settlement" || status.transaction_status === "capture") &&
       (fraud === undefined || fraud === "accept") && (status.payment_type !== "credit_card" || fraud === "accept");
@@ -152,8 +155,12 @@ export async function applyProviderStatus(idPayment: string, status: ProviderSta
         tgl_checkin: { lt: reservation.tgl_checkout }, tgl_checkout: { gt: reservation.tgl_checkin },
       } });
       const unit = await tx.unit.findUniqueOrThrow({ where: { id_unit: reservation.id_unit } });
-      const reason = timeInvalid ? "PAID_TIME_INVALID" : !onTime ? "PAID_AFTER_HOLD_OR_TIME_UNKNOWN" : conflict ? "SLOT_REALLOCATED" :
-        unit.status_unit === "Perawatan" ? "UNIT_UNAVAILABLE" : reservation.status_pesanan === "Menunggu Konfirmasi" ? "RESERVATION_REQUIRES_REVIEW" : null;
+      const held = await scheduleHoldOverlap(tx, reservation.id_unit, reservation.tgl_checkin, reservation.tgl_checkout, reservation.id_reservasi);
+      const blocked = await unitBlockOverlap(tx, reservation.id_unit, reservation.tgl_checkin, reservation.tgl_checkout);
+      const couponValid = await couponClaimValid(tx, reservation);
+      const reason = timeInvalid ? "PAID_TIME_INVALID" : !onTime ? "PAID_AFTER_HOLD_OR_TIME_UNKNOWN" : conflict || held ? "SLOT_REALLOCATED" :
+        unit.status_unit === "Perawatan" || blocked ? "UNIT_UNAVAILABLE" : !couponValid ? "COUPON_REALLOCATED" :
+        reservation.status_pesanan === "Menunggu Konfirmasi" ? "RESERVATION_REQUIRES_REVIEW" : null;
       await tx.paymentAttempt.update({ where: { id_payment: idPayment }, data: { ...common, status: "PAID",
         paid_at: paidAt, received_at: new Date(), confirmed_at: reason ? null : new Date(), needs_review: !!reason, review_reason: reason,
       } });

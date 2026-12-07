@@ -6,16 +6,20 @@ class AppColors {
 
   static const navy = Color(0xFF1E3A8A);
   static const navyHover = Color(0xFF162D6E);
-  static const background = Color(0xFFF9FAFB);
+  static const background = Color(0xFFF5F8FD);
   static const card = Color(0xFFFFFFFF);
 
-  static const hijau = Color(0xFF10B981);
-  static const merah = Color(0xFFEF4444);
+  static const hijau = Color(0xFF187047);
+  static const merah = Color(0xFFB42318);
   static const biruTerang = Color(0xFF3B82F6);
+  static const successContainer = Color(0xFFE1F2E8);
+  static const onSuccessContainer = Color(0xFF195035);
+  static const attentionContainer = Color(0xFFFFF0CE);
+  static const onAttentionContainer = Color(0xFF65440A);
 
-  static const grayBorder = Color(0xFFE5E7EB);
-  static const grayMuted = Color(0xFF6B7280);
-  static const grayText = Color(0xFF111827);
+  static const grayBorder = Color(0xFFD6E0EE);
+  static const grayMuted = Color(0xFF46566D);
+  static const grayText = Color(0xFF132238);
 }
 
 class AppRadius {
@@ -38,20 +42,26 @@ ThemeData buildAppTheme() {
     seedColor: AppColors.navy,
     primary: AppColors.navy,
     onPrimary: AppColors.card,
-    surface: const Color(0xFFFAF6EF),
-    surfaceContainerLowest: const Color(0xFFFFFDF9),
-    surfaceContainerLow: const Color(0xFFF7F1E8),
-    surfaceContainer: const Color(0xFFF2EAE0),
-    surfaceContainerHigh: const Color(0xFFECE2D6),
-    surfaceContainerHighest: const Color(0xFFE6DBCE),
+    primaryContainer: const Color(0xFFDCE8FF),
+    onPrimaryContainer: const Color(0xFF17346F),
+    secondary: const Color(0xFF425D83),
+    secondaryContainer: const Color(0xFFE5EDFA),
+    onSecondaryContainer: const Color(0xFF233B5E),
+    tertiary: const Color(0xFF355F80),
+    tertiaryContainer: const Color(0xFFDCEEF9),
+    onTertiaryContainer: const Color(0xFF1B405F),
+    surface: AppColors.background,
+    surfaceContainerLowest: AppColors.card,
+    surfaceContainerLow: const Color(0xFFEEF4FD),
+    surfaceContainer: const Color(0xFFE8EFF9),
+    surfaceContainerHigh: const Color(0xFFE1EAF7),
+    surfaceContainerHighest: const Color(0xFFD8E4F3),
     onSurface: AppColors.grayText,
-    onSurfaceVariant: const Color(0xFF58514A),
-    outline: const Color(0xFF786E64),
-    outlineVariant: const Color(0xFFDED4C8),
-    secondaryContainer: const Color(0xFFE1EBDF),
-    onSecondaryContainer: const Color(0xFF254833),
-    tertiaryContainer: const Color(0xFFF4E6CE),
-    onTertiaryContainer: const Color(0xFF604012),
+    onSurfaceVariant: AppColors.grayMuted,
+    outline: const Color(0xFF63748D),
+    outlineVariant: AppColors.grayBorder,
+    error: AppColors.merah,
+    onError: AppColors.card,
     brightness: Brightness.light,
   );
   final base = ThemeData(
@@ -166,7 +176,7 @@ ThemeData buildAppTheme() {
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => type.labelMedium?.copyWith(
           color: states.contains(WidgetState.selected)
-              ? colorScheme.onSurface
+              ? colorScheme.primary
               : colorScheme.onSurfaceVariant,
           fontWeight: FontWeight.w600,
         ),

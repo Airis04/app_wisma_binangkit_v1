@@ -96,38 +96,52 @@ class ReservationSummaryCard extends StatelessWidget {
                 label: order.statusDisplay,
               ),
             ],
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            if (subtotal != null && subtotal != total) ...[
-              Text('Subtotal ${formatRupiah(subtotal)}', style: supporting),
-              const SizedBox(height: 6),
-            ],
-            Text('Total tagihan', style: supporting),
-            Text(
-              formatRupiah(total),
-              style: theme.textTheme.headlineSmall?.copyWith(
-                color: scheme.primary,
-              ),
-            ),
-            if (deadline != null) ...[
+            if (order?.source == 'EXTERNAL')
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Pesanan luar aplikasi · pembayaran belum tercatat',
+                ),
+              )
+            else ...[
               const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              if (subtotal != null && subtotal != total) ...[
+                Text('Subtotal ${formatRupiah(subtotal)}', style: supporting),
+                if ((price?.discount ?? 0) > 0)
+                  Text(
+                    'Potongan kupon −${formatRupiah(price!.discount)}',
+                    style: supporting,
+                  ),
+                const SizedBox(height: 6),
+              ],
+              Text('Total tagihan', style: supporting),
               Text(
-                'Bayar sebelum ${formatTenggatPembayaran(deadline)}',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: scheme.onSurface,
+                formatRupiah(total),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: scheme.primary,
                 ),
               ),
+              if (deadline != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Bayar sebelum ${formatTenggatPembayaran(deadline)}',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              PriceBreakdownCard(
+                price: price,
+                totalTagihan: total,
+                previousPrice: previousPrice,
+                showTotals: false,
+                embedded: true,
+                showHeading: false,
+              ),
             ],
-            const SizedBox(height: 8),
-            PriceBreakdownCard(
-              price: price,
-              totalTagihan: total,
-              previousPrice: previousPrice,
-              showTotals: false,
-              embedded: true,
-              showHeading: false,
-            ),
           ],
         ),
       ),

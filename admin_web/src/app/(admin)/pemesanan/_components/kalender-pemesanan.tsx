@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Calendar, dateFnsLocalizer, type View } from "react-big-calendar";
 import { format, parse, startOfWeek, getDay } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
@@ -62,6 +63,9 @@ export type ReservasiEvent = {
   total_tagihan: number;
   rincian_harga: PriceSnapshot | null;
   status_pesanan: string;
+  source?: string;
+  note?: string | null;
+  stay?: string | null;
 };
 
 type CalendarEvent = ReservasiEvent & {
@@ -114,7 +118,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
 
       return {
         ...ev,
-        title: `${ev.nama_unit} — ${ev.nama_tamu}`,
+        title: `${ev.nama_unit} — ${ev.source === "EXTERNAL" ? "Luar aplikasi" : ev.status_pesanan === "Selesai" ? ev.nama_tamu : ev.status_pesanan}`,
         start: new Date(ev.tgl_checkin),
         end: endInclusive,
         allDay: true as const,
@@ -128,13 +132,14 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
     setActiveEvent(event);
   }
 
-  function eventPropGetter() {
+  function eventPropGetter(event: CalendarEvent) {
+    const hold = event.status_pesanan !== "Selesai" || event.source === "EXTERNAL";
     return {
-      className: "wb-event-terisi",
+      className: hold ? undefined : "wb-event-terisi",
       style: {
-        backgroundColor: "#EF4444",
-        borderColor: "#DC2626",
-        color: "#FFFFFF",
+        backgroundColor: hold ? "#FEF3C7" : "#EF4444",
+        borderColor: hold ? "#B45309" : "#DC2626",
+        color: hold ? "#78350F" : "#FFFFFF",
         borderRadius: "4px",
         padding: "2px 6px",
         fontSize: "12px",
@@ -164,7 +169,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
               Kalender Bulanan
             </CardTitle>
             <CardDescription>
-              Klik pita merah untuk melihat detail tamu dan periode menginap.
+              Pilih pita di kalender untuk melihat detail jadwal.
             </CardDescription>
           </div>
           <Badge
@@ -248,7 +253,7 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-mono text-xs text-white/70">
-                      {activeEvent.id_reservasi}
+                      {activeEvent.source === "BLOCK" ? "Blok unit" : activeEvent.id_reservasi}
                     </p>
                     <p className="mt-1 text-base font-semibold">
                       {activeEvent.nama_tamu}
@@ -308,7 +313,16 @@ export default function KalenderPemesanan({ events, selectedUnitIds }: Props) {
                   </p>
                 </div>
               </div>
-              <div className="px-4 pb-4"><BillBreakdown snapshot={activeEvent.rincian_harga} total={activeEvent.total_tagihan} /></div>
+              <div className="space-y-2 px-4 pb-4">
+                {activeEvent.source === "EXTERNAL" && <p>Luar aplikasi · pembayaran belum tercatat</p>}
+                {activeEvent.stay && <p>{activeEvent.stay}</p>}
+                {activeEvent.note && <p className="break-words">{activeEvent.note}</p>}
+                {activeEvent.source !== "BLOCK" && activeEvent.source !== "EXTERNAL" &&
+                  <BillBreakdown snapshot={activeEvent.rincian_harga} total={activeEvent.total_tagihan} />}
+                {activeEvent.status_pesanan === "Selesai" && <Button asChild variant="outline">
+                  <Link href={`/pemesanan/operasional?id=${activeEvent.id_reservasi}`}>Lihat operasional</Link>
+                </Button>}
+              </div>
             </div>
           </PopoverContent>
         )}

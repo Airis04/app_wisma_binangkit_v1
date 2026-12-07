@@ -5,20 +5,24 @@ import 'package:go_router/go_router.dart';
 import '../../../config/theme.dart';
 import '../../reservasi/data/reservation_inbox.dart';
 import '../../reservasi/data/reservation_repository.dart';
+import '../../reservasi/presentation/cancellation_panel.dart';
 import '../../reservasi/presentation/payment_actions.dart';
 import '../../reservasi/presentation/payment_instructions.dart';
 import '../../reservasi/presentation/reservation_summary_card.dart';
+import '../../reservasi/presentation/schedule_panel.dart';
 import 'riwayat_page.dart';
 
 class DetailRiwayatPage extends ConsumerStatefulWidget {
   const DetailRiwayatPage({
     required this.idReservasi,
     this.initialReservation,
+    this.focusSchedule = false,
     super.key,
   });
 
   final String idReservasi;
   final ReservationMobile? initialReservation;
+  final bool focusSchedule;
 
   @override
   ConsumerState<DetailRiwayatPage> createState() => _DetailRiwayatPageState();
@@ -76,6 +80,18 @@ class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
               order: data,
               deadline: canPay ? data.batasPembayaran : null,
             ),
+            if (widget.focusSchedule) SchedulePanel(order: data),
+            if (data.stayStatus case final label?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(label),
+              ),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  context.push('/riwayat/${data.idReservasi}/aduan'),
+              icon: const Icon(Icons.chat_bubble_outline),
+              label: const Text('Aduan pesanan'),
+            ),
             if (status != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -104,6 +120,8 @@ class _DetailRiwayatPageState extends ConsumerState<DetailRiwayatPage> {
                       : 'Bukti transfer diterima. Menunggu verifikasi pemilik.',
                 ),
               ),
+            CancellationPanel(order: data),
+            if (!widget.focusSchedule) SchedulePanel(order: data),
             if (data.buktiBayarUrl != null) _ProofCard(reservation: data),
             if (initial != null) ...[
               const SizedBox(height: 12),

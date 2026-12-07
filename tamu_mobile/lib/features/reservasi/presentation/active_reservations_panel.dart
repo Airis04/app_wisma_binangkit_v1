@@ -10,10 +10,14 @@ Future<void> openReservation(
   WidgetRef ref,
   String id, {
   ReservationMobile? initialReservation,
+  bool focusSchedule = false,
 }) async {
   ref.invalidate(reservationDetailProvider(id));
   ref.invalidate(paymentSettingProvider);
-  await context.push<void>('/riwayat/$id', extra: initialReservation);
+  await context.push<void>(
+    focusSchedule ? '/riwayat/$id?tindakan=jadwal' : '/riwayat/$id',
+    extra: initialReservation,
+  );
   if (context.mounted && !ref.read(myReservationsProvider).isLoading) {
     ref.invalidate(myReservationsProvider);
   }

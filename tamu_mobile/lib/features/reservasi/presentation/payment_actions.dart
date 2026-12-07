@@ -175,7 +175,9 @@ class _PaymentActionsState extends ConsumerState<PaymentActions> {
     final title = payment?.needsReview == true
         ? 'Pembayaran perlu diperiksa'
         : payment?.isPaid == true
-        ? 'Pembayaran berhasil'
+        ? (order.schedule?.request == null
+              ? 'Pembayaran berhasil'
+              : 'Pembayaran awal berhasil')
         : !canPay && automatic && payment?.isClosed != true
         ? 'Pembayaran melewati tenggat'
         : payment?.status == 'PENDING'
@@ -213,8 +215,10 @@ class _PaymentActionsState extends ConsumerState<PaymentActions> {
                   'Status pembayaran perlu ditinjau admin. Jangan membayar ulang; dana yang diterima tetap dicatat.',
                 )
               else if (payment.isPaid)
-                const Text(
-                  'Pembayaran sudah dicatat dan reservasi terkonfirmasi.',
+                Text(
+                  order.statusPesanan == 'Selesai'
+                      ? 'Pembayaran sudah dicatat dan reservasi terkonfirmasi.'
+                      : 'Pembayaran awal sudah tercatat.',
                 )
               else ...[
                 if (payment.status == 'PENDING') ...[

@@ -1,6 +1,254 @@
 # Progres Proyek Profesional Wisma Binangkit
 
-## Status terakhir — uji manual Tahap 2B, 3 Desember 2026
+## RabbitMQ lokal dan pengujian ulang Tahap 2
+
+Konfigurasi Compose RabbitMQ tersedia di `infra/rabbitmq/compose.yaml`.
+Worker memproses outbox langsung dari PostgreSQL saat koneksi broker putus,
+kemudian kembali memakai RabbitMQ setelah tersambung. Pengujian RabbitMQ 4.4.1
+di Windows membuktikan pengiriman ulang tetap menghasilkan satu notifikasi.
+Web dan Android membaca status dari backend yang sama.
+[Panduan menyalakan RabbitMQ](TAHAP_2_PENYELESAIAN.md#jalankan-broker-lokal)
+
+Enam migrasi Tahap 2 diterapkan pada PostgreSQL lokal setelah backup dipulihkan
+dan migrasi diuji di database terpisah. Pemeriksaan sebelum dan sesudahnya
+mencocokkan data historis, termasuk 38 reservasi, 33 catatan pembayaran, lima
+unit, dan 10 foto. Port 3000 kembali menampilkan katalog dan Riwayat asli.
+Login admin lokal dan login tamu di Samsung SM A075F berhasil diperiksa.
+
+Di Sandbox dengan login kedua akun, alur QA memverifikasi reservasi, bukti
+transfer privat, persetujuan, pencatatan refund simulasi, pindah jadwal dengan
+ID yang sama, aduan dengan lampiran privat dan balasan pemilik, notifikasi
+RabbitMQ, serta ekspor PDF/XLSX. Checkout dari Midtrans
+Sandbox merespons HTTP 200. Settlement dan webhook publik aktual masih perlu
+pengujian terpisah. Pembayaran dan refund pada QA Sandbox tidak memindahkan uang.
+
+Putaran ini meluluskan 112 tes backend/web dan 90 tes Flutter. Lint, TypeScript,
+validasi Prisma, Flutter analyze, build produksi web, dan build APK debug
+berhasil. Foto unit yang sudah tersimpan memakai image optimizer. Pratinjau
+berkas baru memakai URL lokal browser yang dilepas saat tidak diperlukan.
+
+## Formulir pembatalan dan rekening tujuan refund
+
+Formulir Android menampilkan ringkasan pesanan dan estimasi refund, lalu
+meminta alasan pembatalan. Untuk estimasi positif, tamu mengisi bank, nomor
+rekening, dan nama pemilik rekening. Pengajuan Rp0 memakai alasan saja.
+Estimasi yang berubah ditunjukkan sebelum tamu mengirim ulang.
+
+Migration `20261204010000_refund_destinations` menyimpan rekening terenkripsi
+di tabel terpisah. Detail tamu dan daftar admin menampilkan empat angka
+terakhir. Admin dapat membuka rekening lengkap sesudah menyetujui pengajuan
+dengan refund yang masih diproses atau gagal.
+[Panduan pembatalan dan refund](PEMBATALAN_REFUND_V1.md)
+
+Pada database sementara, 16 tes pembatalan, jadwal, dan Tahap 2 terfokus lulus.
+Flutter analyze bersih, 89 tes Flutter lulus, dan APK debug berhasil dibuat.
+Formulir diperiksa pada Samsung SM A075F dengan reservasi sintetis. Browser
+Edge 390 px juga memverifikasi tampilan rekening admin dan tindakan
+menyembunyikannya setelah diperiksa.
+
+## Penyajian operasional admin dan aktivitas tamu
+
+Ringkasan Dasbor menampilkan empat kartu keuangan dan grafik check-in harian
+bersama rasio malam terisi. Rincian unit serta angka harian tersedia di
+Dasbor dan Laporan. Ekspor PDF dan Excel tetap menggunakan filter WIB dan
+unit yang sama. Dasbor menampilkan antrean lewat pintasan **Menunggu verifikasi**.
+
+Pemesanan memberi jalur terpisah ke kalender, pencatatan menginap, dan
+pengajuan pindah jadwal. Pembayaran memperjelas alur transaksi, pencatatan
+refund, dan rekening transfer. Kebijakan menampilkan status aktivasi, akibat
+masukan di dekat kolom, dan ringkasan keputusan sebelumnya.
+
+Aduan tersedia sebagai percakapan per reservasi di web dan Android. Lampiran
+tetap melalui endpoint privat. Lonceng di dekat profil membuka daftar kegiatan
+dan menampilkan jumlah belum dibaca. Profil pengirim mengikuti pelaku yang
+tercatat. Pemberitahuan otomatis dan pemberitahuan lama tanpa data pengirim
+menampilkan Sistem Wisma Binangkit. Aplikasi Android memperbarui notifikasi
+dan percakapan melalui polling foreground yang sama dengan reservasi.
+
+Migration `20261204000000_notice_sender_activity` menambahkan atribusi pada
+payload outbox dan event pembuatan reservasi aplikasi. Worker yang sama
+memproses event tersebut. Untuk uji lokal, gunakan sesi Sandbox baru dengan
+worker, misalnya `npm run sandbox:local -- --worker` dari `admin_web`.
+Sesi yang sudah berjalan menyimpan data uji tersendiri. Pertahankan sesi itu
+jika reservasinya masih dibutuhkan. Konfirmasi prosedur backup sebelum
+menerapkan migration pada database operasional.
+
+Pemeriksaan lokal mencakup build web, TypeScript, lint pada modul terkait,
+empat tes Tahap 2 dan dua tes terfokus, serta build APK debug. Flutter analyze
+bersih dan 88 tes lulus. Dua tes antarmuka baru memeriksa lonceng, nomor
+reservasi, tampilan percakapan 320 dp dengan teks 200%, serta percobaan ulang
+setelah gagal mengirim pesan. Pada Edge dengan data sintetis, balasan dari
+web muncul satu kali pada API tamu. APK dipasang pada Samsung SM A075F dan
+lonceng terlihat di Katalog.
+
+## Perbaikan P1 UI/UX web admin dan Riwayat Android
+
+Dasbor menempatkan antrean verifikasi sebelum analitik. Angka antrean membuka
+bagian verifikasi. Daftar memperlihatkan nomor, unit, tanggal, total, bukti, dan
+keputusan tanpa mengharuskan gulir horizontal di HP. Hasil verifikasi muncul di
+antrean agar menu tetap dapat disentuh setelah keputusan. Ringkasan keuangan
+menampilkan nominal dan tanda minus utuh, dengan kontras keterangan yang lebih
+kuat. Navigasi sempit memakai menu yang dapat dibuka dengan sentuhan atau
+keyboard.
+
+Persetujuan pembatalan menampilkan nomor pesanan, unit, jadwal yang dilepas, dan
+estimasi pengembalian sebelum admin menyimpan keputusan. Pencatatan refund
+memakai alur admin yang sama.
+
+Riwayat Android membagi pesanan menjadi **Perlu tindakan Anda**, **Menunggu
+admin**, dan **Pesanan lainnya**. Pembayaran selisih dan konfirmasi harga baru
+memakai status dari API. Tenggat WIB berasal dari backend. Tindakan jadwal
+membuka bagian perubahan jadwal pada ID yang sama, lalu tamu memilih tindakan
+di detail. Rincian tarif lengkap dapat dibuka dari Detail Pesanan.
+
+Pada HP yang tersambung USB, akses web admin Sandbox melalui
+`http://127.0.0.1:3109/dasbor` dengan pemetaan
+`adb -s R9RYB01GAKT reverse tcp:3109 tcp:3109`. APK tamu menggunakan port
+3000 pada HP, dengan pemetaan `adb -s R9RYB01GAKT reverse tcp:3000 tcp:3109`.
+Gunakan akun fixture hanya pada sesi Sandbox.
+
+Pada PostgreSQL terisolasi, browser Edge berlebar 390 px berhasil membuka bukti
+privat, menyetujui dan menolak pembayaran, meninjau dan memutuskan pembatalan,
+serta mencatat refund uji. Nominal dan tanda minus diperiksa pada 320, 390,
+1280, dan 1440 px. Suite perubahan jadwal lulus 6/6, TypeScript dan lint terfokus
+bersih. Flutter analyze bersih dan 72 tes terfokus lulus, termasuk Riwayat
+320 dp dengan teks 200%, tenggat selisih, dan pemulihan ID. APK debug berhasil
+dibuat. Uji APK terbaru dan web admin pada HP fisik masih menunggu.
+
+## Verifikasi pengajuan pembatalan RES-000003
+
+Pada Sandbox port 3109, pembayaran Midtrans Rp200.000 untuk RES-000003
+terverifikasi, check-in terjadwal 13 Desember 2026, dan check-in aktual belum
+dicatat. Web admin dan Detail Pesanan sama-sama membaca revisi pembatalan
+terbaru dengan aktivasi nonaktif. Tarif pembatalan sudah tersimpan. Revisi di
+sesi pengguna dipertahankan untuk keputusan admin.
+
+Formulir admin kini memperjelas aktivasi dan arti persentase lebih awal yang
+kosong atau nol. Detail Pesanan membedakan kebijakan nonaktif, pengaturan
+bermasalah, aturan lebih awal kosong, tenggat lewat, dan informasi yang gagal
+dimuat. Pengajuan yang diterima berlabel **Menunggu persetujuan admin** di
+detail, Riwayat, dan daftar admin.
+
+Suite pembatalan pada PostgreSQL terisolasi dengan Midtrans tiruan lulus 8/8.
+Uji ini menyimpan kebijakan dari formulir admin, memeriksa respons API, lalu
+mengirim pengajuan pada pesanan yang sama. Pengajuan Rp0 tampil di web admin.
+Slot tetap terisi sampai persetujuan, lalu tersedia kembali. TypeScript dan lint
+backend terfokus lulus. `flutter analyze --no-pub` bersih, delapan widget test
+lulus, dan APK debug untuk API port 3000 berhasil dibuat. Uji pengajuan di HP
+fisik dan pengujian gabungan Tahap 2 masih menunggu. Tidak ada migrasi baru.
+[Panduan pembatalan dan refund](PEMBATALAN_REFUND_V1.md).
+
+## Perbaikan pengajuan tamu dan laporan Tahap 2
+
+Pemeriksaan read-only menemukan Sandbox aktif di port 3109 dengan keempat
+migration terkait terpasang melalui skema fixture. Dua pesanan aplikasi sudah
+terbayar dan belum check-in, sementara database sesi belum memiliki revisi
+kebijakan pembatalan atau perubahan jadwal. Database aplikasi dari `.env`
+masih belum memiliki keempat migration itu. APK debug lokal berisi URL loopback
+port 3000, dan HP yang terpasang belum dapat diperiksa karena ADB tidak melihat
+perangkat. Launcher web dan worker sesi menggunakan database uji yang sama.
+
+Detail Pesanan kini menampilkan alasan dari backend ketika pengajuan ditutup
+dan memberi tombol jika memenuhi syarat, termasuk pembatalan dengan refund nol.
+Transfer manual historis tetap memerlukan bukti verifikasi di catatan pembayaran.
+Untuk baris lama yang sudah terverifikasi dan belum memiliki snapshot tarif,
+dasar refund memakai total tagihan tersimpan. Baris hasil backfill dengan
+status PAID saja tetap memerlukan verifikasi.
+
+Dasbor, API, PDF dan XLSX memakai satu dataset laporan. Rincian per unit dan
+status antrean ekspor ditambahkan. Keuangan memisahkan pembayaran awal, tambahan
+jadwal, pengembalian selesai, dan pengembalian dalam proses. PDF menampilkan
+periode WIB dan definisi, sementara XLSX memakai empat sheet dengan sel angka.
+
+Pada PostgreSQL sementara, tes fokus lulus 2/2, regresi pembatalan 7/7, dan regresi
+jadwal 6/6 dengan provider tiruan. Flutter analyze bersih dan 54 tes terfokus
+lulus. PDF diperiksa dengan render halaman dan XLSX dibuka untuk memverifikasi
+tipe sel. Uji gabungan, HP fisik, dan transaksi nyata belum dijalankan.
+Panduan [Tahap 2](TAHAP_2_PENYELESAIAN.md) menjelaskan aktivasi dan basis laporan.
+
+## Pemulihan startup Sandbox Tahap 2
+
+Startup Sandbox berhenti sebelum web dan worker berjalan karena migration
+`20261203020000_stage2_operations` memakai nama constraint yang berbeda dari
+nama yang dibuat PostgreSQL pada tabel pembatalan. Nama constraint diperiksa
+pada database sementara dan migration diperbaiki. Pembersihan sesi sekarang
+menangani koneksi idle yang ditutup PostgreSQL dan mencatat nama migration
+serta SQLSTATE ketika startup gagal.
+
+Pemeriksaan startup `sandbox:midtrans -- --worker --smoke` mencapai port 3109
+dan membuat berkas akun uji, lalu menutup sesi sementara. Suite integrasi
+`test:stage2` lulus 4/4 pada PostgreSQL sementara, termasuk notifikasi outbox
+dan ekspor PDF/XLSX. Pembayaran Midtrans dan pengujian HP tidak dijalankan
+pada pemeriksaan startup ini.
+
+## Implementasi sisa Tahap 2
+
+Pembatalan dan perubahan jadwal memakai kebijakan dengan riwayat keputusan.
+Operasional menginap mencatat waktu aktual, blok pemeliharaan, dan reservasi
+luar aplikasi. Android menyediakan progres loyalitas, pemakaian kupon, tiket
+aduan, dan notifikasi. Admin memiliki kalender operasional, balasan aduan,
+notifikasi, serta laporan dan antrean ekspor PDF/XLSX.
+
+Pekerjaan latar belakang memakai outbox PostgreSQL dengan opsi RabbitMQ dan
+adapter push. Migration baru mencakup data operasional dan trigger outbox.
+Putaran pengujian gabungan, penerapan migration pada database aplikasi, uji HP,
+dan Midtrans Sandbox ditunda sesuai instruksi. Kode telah diperiksa secara
+statis dengan TypeScript, Dart, serta pemeriksaan sintaks skrip worker.
+Pengaturan pemilik, konfigurasi eksternal, dan langkah pengujian tersedia di
+[panduan penyelesaian Tahap 2](TAHAP_2_PENYELESAIAN.md).
+
+## Perubahan jadwal reservasi v1
+
+Android menampilkan pengajuan dan status perubahan pada Detail Pesanan serta
+Riwayat. Web admin menyediakan **Pemesanan → Perubahan jadwal** dan menampilkan
+penahanan tanggal baru di kalender. Jadwal lama dipertahankan sampai perpindahan
+berhasil, termasuk saat pembayaran selisih gagal atau diterima terlambat.
+
+Harga sama dapat dipindahkan setelah persetujuan. Harga lebih tinggi membuat
+satu tagihan selisih Midtrans Sandbox dengan tenggat backend 15 menit. Perubahan
+tarif membutuhkan persetujuan ulang. Harga lebih rendah masuk peninjauan admin
+sampai kebijakan pengembalian selisih disepakati. Pengajuan pembatalan dan
+perubahan jadwal berbagi penguncian unit. Satu perubahan yang berhasil per
+reservasi menjadi batas sementara versi pertama.
+
+Migration `20261203010000_schedule_changes` menambah riwayat tanggal, harga,
+keputusan, dan pembayaran selisih. Pengaktifan membutuhkan flag dan jam check-in
+WIB. Pada PostgreSQL sementara, 6 tes perubahan jadwal, 7 tes pembatalan/refund,
+dan 33 regresi pembayaran lulus. Provider pembayaran menggunakan fixture tiruan.
+TypeScript, validasi Prisma, dan build web terisolasi lulus. ESLint mencatat
+3 peringatan foto unit yang sudah ada. Flutter analyze bersih dan 77 tes lulus.
+APK debug dengan API `http://127.0.0.1:3000/api` berhasil dibangun.
+
+Putaran uji gabungan berikutnya mencakup pembatalan/refund, perubahan jadwal,
+pembayaran selisih Sandbox, kalender, dan Riwayat. Uji HP dan Sandbox nyata
+untuk fitur ini belum dilaksanakan. Lihat [panduan perubahan jadwal](PERUBAHAN_JADWAL_V1.md).
+
+## Pembatalan reservasi dan refund manual v1
+
+Tamu dapat mengajukan pembatalan dari Detail Pesanan setelah pembayaran
+terverifikasi. Admin memutuskan melalui **Pembayaran → Pembatalan dan refund**.
+Persetujuan melepas tanggal dan membuat catatan refund yang diproses. Penolakan
+mempertahankan reservasi dan menampilkan alasan kepada tamu. Admin mengembalikan
+dana di luar aplikasi dan mencatat hasilnya, termasuk kegagalan. Dasbor mencatat
+refund selesai terpisah dari pembayaran awal.
+
+Contoh uji memberi estimasi 50% dari biaya menginap tersimpan jika pengajuan dan
+persetujuan dilakukan kurang dari 24 jam sebelum jam check-in WIB yang ditetapkan
+melalui environment. Aturan uji mati secara default dan belum tersedia di
+produksi. Pemilik perlu menetapkan aturan resmi dan sumber data check-in aktual.
+
+Migration `20261203000000_manual_refunds` menambahkan dua tabel. Pada PostgreSQL
+sementara, 7 tes pembatalan dan refund serta 33 regresi pembayaran lulus dengan
+provider Midtrans tiruan. TypeScript, validasi Prisma, build web terisolasi, dan
+smoke test sandbox lokal lulus. ESLint memberi tiga peringatan `<img>` dari
+komponen foto unit yang sudah ada. Flutter analyze bersih dan 74 tes Flutter
+lulus, termasuk retry pada pesanan yang sama serta formulir 320 dp dengan teks
+200%. Build APK debug dengan API `http://127.0.0.1:3000/api` berhasil. Alur refund
+manual masih perlu dicoba di HP.
+Langkah uji, konfigurasi, dan penerapan migration tersedia di
+[panduan pembatalan dan refund](PEMBATALAN_REFUND_V1.md).
+
+## Uji manual Tahap 2B — 3 Desember 2026
 
 Pengguna mengonfirmasi putaran uji manual pada HP Android dan web admin di sesi
 Midtrans Sandbox dengan data uji. Nginx meneruskan endpoint pembayaran melalui

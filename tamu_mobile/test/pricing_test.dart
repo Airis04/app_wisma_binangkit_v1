@@ -86,6 +86,7 @@ class ChangedPriceRepository extends ReservationRepository {
     required String idUnit,
     required DateTime checkin,
     required DateTime checkout,
+    String? couponId,
   }) async => AvailabilityResult(
     available: true,
     message: 'Tersedia',
@@ -101,6 +102,7 @@ class ChangedPriceRepository extends ReservationRepository {
     required DateTime checkout,
     required String quoteToken,
     String? idempotencyKey,
+    String? couponId,
   }) async {
     tokens.add(quoteToken);
     keys.add(idempotencyKey);

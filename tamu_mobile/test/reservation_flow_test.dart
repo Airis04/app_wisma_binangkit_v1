@@ -148,6 +148,7 @@ class _Repository extends ReservationRepository {
     required String idUnit,
     required DateTime checkin,
     required DateTime checkout,
+    String? couponId,
   }) async {
     availabilityDates.add((checkin, checkout));
     if (failAvailability) throw Exception('Fixture penawaran gagal');
@@ -169,6 +170,7 @@ class _Repository extends ReservationRepository {
     required DateTime checkout,
     required String quoteToken,
     String? idempotencyKey,
+    String? couponId,
   }) async {
     createTokens.add(quoteToken);
     createKeys.add(idempotencyKey);
@@ -366,6 +368,7 @@ Future<_Harness> _mount(
         path: '/riwayat/:id',
         builder: (_, state) => DetailRiwayatPage(
           idReservasi: state.pathParameters['id']!,
+          focusSchedule: state.uri.queryParameters['tindakan'] == 'jadwal',
           initialReservation: state.extra as ReservationMobile?,
         ),
       ),
@@ -473,6 +476,10 @@ ReservationMobile _seed(
   String status = 'Menunggu Pembayaran',
   DateTime? deadline,
   PaymentInfo? payment,
+  String? scheduleStatus,
+  DateTime? scheduleDeadline,
+  bool scheduleNeedsReview = false,
+  bool cancellationPending = false,
 }) {
   final now = DateTime.now();
   final start = DateTime(now.year, now.month, now.day);
@@ -489,6 +496,10 @@ ReservationMobile _seed(
     rincianHarga: repository.price(start, start.add(const Duration(days: 1))),
     automaticPaymentAvailable: payment != null,
     payment: payment,
+    scheduleStatus: scheduleStatus,
+    scheduleDeadline: scheduleDeadline,
+    scheduleNeedsReview: scheduleNeedsReview,
+    cancellationPending: cancellationPending,
   );
   repository.orders.add(order);
   return order;
@@ -628,7 +639,10 @@ void main() {
         );
         _expectUniquePages(tester, router);
       }
-      await _tap(tester, find.text('Lanjutkan pembayaran'));
+      final action = find.widgetWithText(TextButton, 'Lanjut bayar');
+      expect(action, findsOneWidget);
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+      await _tap(tester, action);
       _expectUniquePages(tester, router);
       router.pop();
       await tester.pumpAndSettle();
@@ -1235,6 +1249,135 @@ void main() {
   });
 
   testWidgets(
+    'Riwayat memprioritaskan tindakan jadwal, membuka ID yang sama, dan berhenti saat tenggat',
+    (tester) async {
+      final repository = _Repository();
+      var now = DateTime.utc(2031, 3, 1, 7);
+      _seed(repository, status: 'Selesai', id: 'RES-000010');
+      _seed(
+        repository,
+        status: 'Selesai',
+        id: 'RES-000011',
+        cancellationPending: true,
+      );
+      _seed(
+        repository,
+        status: 'Selesai',
+        id: 'RES-000012',
+        scheduleStatus: 'AWAITING_PAYMENT',
+        scheduleDeadline: now.add(const Duration(seconds: 30)),
+      );
+      _seed(
+        repository,
+        status: 'Selesai',
+        id: 'RES-000013',
+        scheduleStatus: 'REQUOTE',
+      );
+      _seed(
+        repository,
+        status: 'Selesai',
+        id: 'RES-000014',
+        scheduleStatus: 'AWAITING_PAYMENT',
+        scheduleDeadline: now.add(const Duration(minutes: 3)),
+        scheduleNeedsReview: true,
+      );
+      final harness = await _mount(tester, repository, clock: () => now);
+      harness.router.go('/riwayat');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Perlu tindakan Anda'), findsOneWidget);
+      expect(find.text('Bayar selisih'), findsOneWidget);
+      expect(find.textContaining('14:00 WIB'), findsOneWidget);
+      expect(find.text('Tinjau harga baru'), findsOneWidget);
+      expect(find.text('Rincian Tagihan'), findsNothing);
+      expect(harness.container.read(paymentDueCountProvider), 1);
+
+      await _tap(tester, find.text('Bayar selisih'));
+      expect(repository.openedIds, everyElement('RES-000012'));
+      expect(
+        tester
+            .widget<DetailRiwayatPage>(find.byType(DetailRiwayatPage))
+            .focusSchedule,
+        isTrue,
+      );
+      expect(repository.checkoutIds, isEmpty);
+      expect(repository.createTokens, isEmpty);
+      harness.router.pop();
+      await tester.pumpAndSettle();
+
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(harness.container.read(paymentDueCountProvider), 0);
+      expect(find.text('Bayar selisih'), findsNothing);
+      expect(find.text('Tinjau harga baru'), findsOneWidget);
+      await _scrollTo(tester, find.text('Menunggu admin'), 180);
+      expect(find.text('Menunggu admin'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Tindakan Riwayat terbaca pada 320 dp dan skala teks 200%', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 620));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semantics = tester.ensureSemantics();
+    final repository = _Repository();
+    _seed(
+      repository,
+      id: 'RES-000021',
+      status: 'Selesai',
+      scheduleStatus: 'REQUOTE',
+    );
+    final harness = await _mount(tester, repository, scale: 2);
+    harness.router.go('/riwayat');
+    await tester.pumpAndSettle();
+    expect(find.text('Perlu tindakan Anda'), findsOneWidget);
+    final action = find.widgetWithText(FilledButton, 'Tinjau harga baru');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('Tinjau harga baru pesanan RES-000021')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await _tap(tester, action);
+    expect(repository.openedIds, everyElement('RES-000021'));
+    semantics.dispose();
+  });
+
+  testWidgets('Lanjut bayar tetap terbaca pada 320 dp dan skala teks 200%', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 620));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semantics = tester.ensureSemantics();
+    final repository = _Repository();
+    final order = _seed(repository);
+    final harness = await _mount(tester, repository, scale: 2);
+    harness.router.go('/riwayat');
+    await tester.pumpAndSettle();
+
+    final action = find.widgetWithText(TextButton, 'Lanjut bayar');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        'Lanjutkan pembayaran pesanan ${order.idReservasi}',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+    await _tap(tester, action);
+    expect(repository.openedIds, everyElement(order.idReservasi));
+    expect(repository.createTokens, isEmpty);
+    semantics.dispose();
+  });
+
+  testWidgets(
     'Hold yang lewat disembunyikan tanpa mengubah status atau membuat hold baru',
     (tester) async {
       final repository = _Repository();
@@ -1248,7 +1391,7 @@ void main() {
       harness.router.push('/riwayat');
       await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('Lihat detail'), 250);
-      expect(find.text('Lanjutkan pembayaran'), findsNothing);
+      expect(find.text('Lanjut bayar'), findsNothing);
       expect(repository.orders.single.statusPesanan, 'Menunggu Pembayaran');
       expect(repository.createTokens, isEmpty);
       harness.router.go('/riwayat?filter=aktif');
@@ -1391,7 +1534,8 @@ void main() {
         find.text('Bukti transfer diterima. Menunggu verifikasi pemilik.'),
         findsOneWidget,
       );
-      expect(find.text('Menunggu Konfirmasi'), findsOneWidget);
+      expect(find.text('Menunggu admin'), findsOneWidget);
+      expect(find.text('Bukti sedang diperiksa'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       expect(harness.router.canPop(), isFalse);
       expect(repository.createTokens, hasLength(1));

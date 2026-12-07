@@ -18,6 +18,49 @@ bool requiresReservationAction(ReservationMobile order, DateTime now) =>
     order.payment?.needsReview == true ||
     order.statusPesanan == 'Menunggu Konfirmasi';
 
+enum ReservationNextAction {
+  payment('Lanjutkan pembayaran'),
+  schedulePayment('Bayar selisih'),
+  scheduleQuote('Tinjau harga baru');
+
+  const ReservationNextAction(this.label);
+  final String label;
+
+  bool get opensSchedule => this != payment;
+
+  DateTime? deadline(ReservationMobile order) => switch (this) {
+    payment => order.batasPembayaran,
+    schedulePayment => order.scheduleDeadline,
+    scheduleQuote => null,
+  };
+}
+
+ReservationNextAction? reservationNextAction(
+  ReservationMobile order,
+  DateTime now,
+) {
+  if (canContinuePayment(order, now)) return ReservationNextAction.payment;
+  if (order.statusPesanan != 'Selesai' ||
+      order.payment?.needsReview == true ||
+      order.cancellationPending ||
+      order.scheduleNeedsReview) {
+    return null;
+  }
+  return switch (order.scheduleStatus) {
+    'REQUOTE' => ReservationNextAction.scheduleQuote,
+    'AWAITING_PAYMENT' when order.scheduleDeadline?.isAfter(now) == true =>
+      ReservationNextAction.schedulePayment,
+    _ => null,
+  };
+}
+
+bool reservationWaitsForAdmin(ReservationMobile order) =>
+    order.statusPesanan == 'Menunggu Konfirmasi' ||
+    order.payment?.needsReview == true ||
+    order.cancellationPending ||
+    order.scheduleStatus == 'PENDING' ||
+    order.scheduleNeedsReview;
+
 bool canUploadManualProof(ReservationMobile order, DateTime now) =>
     canContinuePayment(order, now) &&
     order.payment?.channel != 'MIDTRANS' &&
@@ -49,9 +92,8 @@ final reservationMomentProvider = Provider.autoDispose<DateTime>((ref) {
   final orders = ref.watch(reservationFeedProvider).valueOrNull ?? [];
   DateTime? next;
   for (final order in orders) {
-    final deadline = order.batasPembayaran;
-    if (canContinuePayment(order, now) &&
-        (next == null || deadline!.isBefore(next))) {
+    final deadline = reservationNextAction(order, now)?.deadline(order);
+    if (deadline != null && (next == null || deadline.isBefore(next))) {
       next = deadline;
     }
   }
@@ -77,8 +119,10 @@ final actionableReservationsProvider =
 
 final paymentDueCountProvider = Provider.autoDispose<int>((ref) {
   final now = ref.watch(reservationMomentProvider);
-  return ref
-      .watch(actionableReservationsProvider)
-      .where((order) => canContinuePayment(order, now))
+  final orders = ref.watch(reservationFeedProvider).valueOrNull ?? [];
+  return orders
+      .where(
+        (order) => reservationNextAction(order, now)?.deadline(order) != null,
+      )
       .length;
-}, dependencies: [reservationMomentProvider, actionableReservationsProvider]);
+}, dependencies: [reservationMomentProvider, reservationFeedProvider]);

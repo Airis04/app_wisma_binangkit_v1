@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { parseProviderStatus, verifySignature, PaymentError } from "@/lib/midtrans";
 import { reconcilePayment } from "@/lib/payment-service";
+import { schedulePayment } from "@/lib/schedule-payment";
 import { paymentApiError } from "@/lib/mobile/payments";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,10 +25,15 @@ export async function POST(request: Request) {
     const notification = parseProviderStatus(body);
     if (!verifySignature(notification)) throw new PaymentError("Signature tidak valid", 401, "INVALID_SIGNATURE");
     const payment = await prisma.paymentAttempt.findUnique({ where: { provider_order_id: notification.order_id } });
-    if (!payment) throw new PaymentError("Order provider tidak dikenali", 404, "UNKNOWN_ORDER");
     // Signature tidak mengikat seluruh atribut status; GET Status terautentikasi
     // menjadi sumber status kanonik. Panggilan jaringan selalu di luar transaksi.
-    await reconcilePayment(payment.id_reservasi, notification);
+    if (payment) {
+      await reconcilePayment(payment.id_reservasi, notification);
+    } else {
+      const change = await prisma.scheduleChange.findUnique({ where: { provider_order_id: notification.order_id } });
+      if (!change) throw new PaymentError("Order provider tidak dikenali", 404, "UNKNOWN_ORDER");
+      await schedulePayment(change.id_reservasi, change.id, null, "check", notification);
+    }
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return paymentApiError(error); }
 }

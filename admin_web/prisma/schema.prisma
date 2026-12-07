@@ -21,6 +21,13 @@ model User {
 
   reservations Reservation[]
   password_resets PasswordReset[]
+  cancellation_decisions CancellationRequest[] @relation("CancellationDecision")
+  completed_refunds ReservationRefund[] @relation("RefundCompletion")
+  failed_refunds ReservationRefund[] @relation("RefundFailure")
+  schedule_decisions ScheduleChange[]
+  checkins Reservation[] @relation("StayCheckin")
+  checkouts Reservation[] @relation("StayCheckout")
+  schedule_credits ScheduleChange[] @relation("ScheduleCreditAdmin")
 
   @@map("users")
 }
@@ -38,6 +45,7 @@ model Unit {
   reservations Reservation[]
   fotos        UnitFoto[]
   tarif_periode UnitRate[]
+  blocks UnitBlock[]
 
   @@map("units")
 }
@@ -68,12 +76,26 @@ model Reservation {
   batas_pembayaran DateTime? @db.Timestamptz(3)
   kunci_idempotensi String? @db.VarChar(80)
   rincian_harga Json? @db.JsonB
+  source String @default("APP") @db.VarChar(12)
+  operational_note String? @db.VarChar(500)
+  checkin_actual DateTime? @db.Timestamptz(3)
+  checkout_actual DateTime? @db.Timestamptz(3)
+  checkin_by String? @db.Char(10)
+  checkout_by String? @db.Char(10)
 
   user User @relation(fields: [id_user], references: [id_user])
   unit Unit @relation(fields: [id_unit], references: [id_unit])
   payment PaymentAttempt?
+  cancellations CancellationRequest[]
+  schedule_changes ScheduleChange[]
+  arrival_admin User? @relation("StayCheckin", fields: [checkin_by], references: [id_user], onDelete: Restrict)
+  departure_admin User? @relation("StayCheckout", fields: [checkout_by], references: [id_user], onDelete: Restrict)
+  claimed_coupon LoyaltyCoupon?
+  ticket ComplaintTicket?
 
   @@index([tgl_checkin, tgl_checkout])
+  @@index([id_unit, tgl_checkin, tgl_checkout])
+  @@index([id_user, checkout_actual])
   @@unique([id_user, kunci_idempotensi])
   @@map("reservations")
 }
@@ -107,9 +129,247 @@ model PaymentAttempt {
   created_at DateTime @default(now()) @db.Timestamptz(3)
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   reservation Reservation @relation(fields: [id_reservasi], references: [id_reservasi])
+  refund ReservationRefund?
   @@index([needs_review, created_at])
   @@index([channel, status, next_check_at])
   @@map("payment_attempts")
+}
+
+model CancellationRequest {
+  id_request String @id @default(uuid()) @db.Uuid
+  id_reservasi String @db.Char(10)
+  request_key String @db.VarChar(80)
+  guest_reason String @db.VarChar(500)
+  status String @db.VarChar(12) @default("PENDING")
+  policy String @db.VarChar(40)
+  checkin_at DateTime @db.Timestamptz(3)
+  window_hours Int
+  paid_amount Int
+  lodging_amount Int
+  refund_bps Int
+  estimated_refund Int
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  decided_at DateTime? @db.Timestamptz(3)
+  decided_by String? @db.Char(10)
+  decision_reason String? @db.VarChar(500)
+  reservation Reservation @relation(fields: [id_reservasi], references: [id_reservasi])
+  admin User? @relation("CancellationDecision", fields: [decided_by], references: [id_user], onDelete: Restrict)
+  refund ReservationRefund?
+  refund_destination CancellationRefundDestination?
+
+  @@unique([id_reservasi, request_key])
+  @@index([id_reservasi, created_at])
+  @@index([status, created_at])
+  @@map("cancellation_requests")
+}
+
+model CancellationRefundDestination {
+  id_request String @id @db.Uuid
+  encrypted_destination String @db.Text
+  account_last4 String @db.Char(4)
+  request CancellationRequest @relation(fields: [id_request], references: [id_request], onDelete: Restrict)
+
+  @@map("cancellation_refund_destinations")
+}
+
+model ReservationRefund {
+  id_refund String @id @default(uuid()) @db.Uuid
+  id_request String @unique @db.Uuid
+  id_payment String @unique @db.Uuid
+  amount Int
+  status String @db.VarChar(12) @default("PROCESSING")
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  completed_at DateTime? @db.Timestamptz(3)
+  completed_by String? @db.Char(10)
+  external_reference String? @unique @db.VarChar(120)
+  failed_at DateTime? @db.Timestamptz(3)
+  failed_by String? @db.Char(10)
+  failure_reason String? @db.VarChar(500)
+  request CancellationRequest @relation(fields: [id_request], references: [id_request])
+  payment PaymentAttempt @relation(fields: [id_payment], references: [id_payment])
+  completion_admin User? @relation("RefundCompletion", fields: [completed_by], references: [id_user], onDelete: Restrict)
+  failure_admin User? @relation("RefundFailure", fields: [failed_by], references: [id_user], onDelete: Restrict)
+
+  @@index([status, completed_at])
+  @@map("reservation_refunds")
+}
+
+model ScheduleChange {
+  id String @id @default(uuid()) @db.Uuid
+  id_reservasi String @db.Char(10)
+  request_key String @db.VarChar(80)
+  status String @default("PENDING") @db.VarChar(20)
+  old_checkin DateTime @db.Date
+  old_checkout DateTime @db.Date
+  new_checkin DateTime @db.Date
+  new_checkout DateTime @db.Date
+  old_total Int
+  new_total Int
+  old_price Json? @db.JsonB
+  new_price Json @db.JsonB
+  deadline DateTime? @db.Timestamptz(3)
+  decided_by String? @db.Char(10)
+  decided_at DateTime? @db.Timestamptz(3)
+  decision_reason String? @db.VarChar(500)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  applied_at DateTime? @db.Timestamptz(3)
+  provider_order_id String? @unique @db.VarChar(50)
+  provider_transaction_id String? @unique @db.VarChar(100)
+  provider_status String? @db.VarChar(30)
+  checkout_url String? @db.VarChar(500)
+  received_at DateTime? @db.Timestamptz(3)
+  review_reason String? @db.VarChar(80)
+  lease_owner String? @db.Uuid
+  lease_until DateTime? @db.Timestamptz(3)
+  next_check_at DateTime? @db.Timestamptz(3)
+  credit_amount Int?
+  credit_completed_at DateTime? @db.Timestamptz(3)
+  credit_reference String? @unique @db.VarChar(120)
+  credit_by String? @db.Char(10)
+  reservation Reservation @relation(fields: [id_reservasi], references: [id_reservasi])
+  admin User? @relation(fields: [decided_by], references: [id_user], onDelete: Restrict)
+  credit_admin User? @relation("ScheduleCreditAdmin", fields: [credit_by], references: [id_user], onDelete: Restrict)
+  decision_events ScheduleDecisionEvent[]
+
+  @@unique([id_reservasi, request_key])
+  @@index([id_reservasi, created_at])
+  @@index([status, deadline, new_checkin, new_checkout])
+  @@map("schedule_changes")
+}
+
+model ScheduleDecisionEvent {
+  id BigInt @id @default(autoincrement())
+  schedule_id String @db.Uuid
+  status String @db.VarChar(24)
+  actor_id String? @db.Char(10)
+  reason String? @db.VarChar(500)
+  total Int
+  price Json @db.JsonB
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  schedule ScheduleChange @relation(fields: [schedule_id], references: [id], onDelete: Restrict)
+  @@index([schedule_id, id])
+  @@map("schedule_decision_events")
+}
+
+model PolicyRevision {
+  id Int @id @default(autoincrement())
+  kind String @db.VarChar(16)
+  settings Json @db.JsonB
+  admin_id String @db.Char(10)
+  reason String @db.VarChar(500)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  @@index([kind, id])
+  @@map("policy_revisions")
+}
+
+model UnitBlock {
+  id String @id @default(uuid()) @db.Uuid
+  id_unit String @db.Char(10)
+  starts_on DateTime @db.Date
+  ends_on DateTime @db.Date
+  reason String @db.VarChar(500)
+  created_by String @db.Char(10)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  released_by String? @db.Char(10)
+  released_at DateTime? @db.Timestamptz(3)
+  unit Unit @relation(fields: [id_unit], references: [id_unit], onDelete: Restrict)
+  @@index([id_unit, starts_on, ends_on])
+  @@map("unit_blocks")
+}
+
+model LoyaltyCoupon {
+  id String @id @default(uuid()) @db.Uuid
+  id_user String @db.Char(10)
+  reward_index Int
+  percent Int
+  expires_at DateTime @db.Timestamptz(3)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  reserved_by String? @unique @db.Char(10)
+  reservation Reservation? @relation(fields: [reserved_by], references: [id_reservasi], onDelete: Restrict)
+  @@unique([id_user, reward_index])
+  @@index([id_user, expires_at])
+  @@map("loyalty_coupons")
+}
+
+model ComplaintTicket {
+  id String @id @default(uuid()) @db.Uuid
+  id_reservasi String @unique @db.Char(10)
+  subject String @db.VarChar(100)
+  status String @default("OPEN") @db.VarChar(12)
+  resolution String? @db.VarChar(500)
+  resolved_by String? @db.Char(10)
+  resolved_at DateTime? @db.Timestamptz(3)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  reservation Reservation @relation(fields: [id_reservasi], references: [id_reservasi])
+  messages ComplaintMessage[]
+  @@index([status, updated_at])
+  @@map("complaint_tickets")
+}
+
+model ComplaintMessage {
+  id String @id @default(uuid()) @db.Uuid
+  ticket_id String @db.Uuid
+  request_key String @db.VarChar(80)
+  sender_id String @db.Char(10)
+  from_admin Boolean
+  body String @db.VarChar(2000)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  ticket ComplaintTicket @relation(fields: [ticket_id], references: [id], onDelete: Restrict)
+  attachment ComplaintAttachment?
+  @@unique([ticket_id, sender_id, request_key])
+  @@index([ticket_id, created_at])
+  @@map("complaint_messages")
+}
+
+model ComplaintAttachment {
+  message_id String @id @db.Uuid
+  image Bytes @db.ByteA
+  message ComplaintMessage @relation(fields: [message_id], references: [id], onDelete: Restrict)
+  @@map("complaint_attachments")
+}
+
+model OutboxJob {
+  id BigInt @id @default(autoincrement())
+  kind String @db.VarChar(16)
+  payload Json @db.JsonB
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  available_at DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  lease String? @db.Uuid
+  lease_until DateTime? @db.Timestamptz(3)
+  done_at DateTime? @db.Timestamptz(3)
+  failed_at DateTime? @db.Timestamptz(3)
+  published_until DateTime? @db.Timestamptz(3)
+  @@index([done_at, failed_at, available_at, id])
+  @@map("outbox_jobs")
+}
+
+model UserNotice {
+  id BigInt @id @default(autoincrement())
+  job_id BigInt
+  recipient_id String @db.Char(10)
+  title String @db.VarChar(120)
+  reservation_id String? @db.Char(10)
+  admin_path String? @db.VarChar(120)
+  read_at DateTime? @db.Timestamptz(3)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([job_id, recipient_id])
+  @@index([recipient_id, id])
+  @@map("user_notices")
+}
+
+model ReportExport {
+  id String @id @default(uuid()) @db.Uuid
+  admin_id String @db.Char(10)
+  format String @db.VarChar(4)
+  filter Json @db.JsonB
+  status String @default("QUEUED") @db.VarChar(10)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  completed_at DateTime? @db.Timestamptz(3)
+  content Bytes? @db.ByteA
+  @@index([admin_id, created_at])
+  @@map("report_exports")
 }
 
 model UnitRate {
