@@ -2,6 +2,15 @@ import type { Prisma, Reservation } from "@prisma/client";
 import { loyaltyPolicy } from "./stage2-policies";
 import { PricingError } from "./pricing";
 import { readStoredPrice } from "./price-breakdown";
+import { parseDateOnly } from "./reservation-dates";
+
+// Masa inap selesai: reservasi terkonfirmasi yang check-out aktualnya tercatat, atau tanggal check-out
+// terjadwalnya sudah tiba (WIB). Dengan begitu kupon tidak bergantung pada admin menekan check-out.
+function stayEnded(user: string) {
+  const today = parseDateOnly(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10))!;
+  return { id_user: user, status_pesanan: "Selesai",
+    OR: [{ checkout_actual: { not: null } }, { tgl_checkout: { lte: today } }] } satisfies Prisma.ReservationWhereInput;
+}
 
 const couponBooking = { select: { status_pesanan: true, batas_pembayaran: true, payment: { select: { status: true } } } } satisfies Prisma.LoyaltyCoupon$reservationArgs;
 
@@ -32,7 +41,7 @@ export async function issueCoupons(tx: Prisma.TransactionClient, user: string) {
   const rule = await loyaltyPolicy(tx);
   if (!rule) return;
   await tx.$queryRaw`SELECT id_user FROM users WHERE id_user = ${user} FOR UPDATE`;
-  const completed = await tx.reservation.count({ where: { id_user: user, checkout_actual: { not: null } } });
+  const completed = await tx.reservation.count({ where: stayEnded(user) });
   const issued = await tx.loyaltyCoupon.aggregate({ where: { id_user: user }, _max: { reward_index: true } });
   const last = issued._max.reward_index ?? 0;
   const earned = Math.floor(completed / rule.stays);
@@ -45,7 +54,7 @@ export async function issueCoupons(tx: Prisma.TransactionClient, user: string) {
 
 export async function loyaltyView(db: Prisma.TransactionClient, user: string) {
   const [rule, count, coupons, issued] = await Promise.all([
-    loyaltyPolicy(db), db.reservation.count({ where: { id_user: user, checkout_actual: { not: null } } }),
+    loyaltyPolicy(db), db.reservation.count({ where: stayEnded(user) }),
     db.loyaltyCoupon.findMany({ where: { id_user: user, expires_at: { gt: new Date() } }, orderBy: { expires_at: "asc" },
       include: { reservation: couponBooking }, take: 100 }),
     db.loyaltyCoupon.aggregate({ where: { id_user: user }, _max: { reward_index: true } }),

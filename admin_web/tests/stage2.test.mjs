@@ -147,3 +147,16 @@ test('Outbox dan ekspor PDF/XLSX memakai filter serta hak admin', async () => {
     assert.ok(file.toString('ascii', 0, 4).startsWith(i === 0 ? '%PDF' : 'PK'));
   }
 });
+
+test('Kupon terbit otomatis saat tanggal check-out lewat, tanpa check-out aktual', async () => {
+  const loyalty = await import('../lib/loyalty.ts');
+  const user = await db.user.findUniqueOrThrow({ where: { email: 'tamu2@example.test' } });
+  await ops.createCalendarEntry({ idUnit: 'UNT-900002', admin: adminId, start: new Date(day(-3)), end: new Date(day(-2)),
+    note: 'Menginap lampau', guest: user.id_user, key: randomUUID() });
+  for (let i = 0; i < 2; i++) await db.$transaction(tx => loyalty.issueCoupons(tx, user.id_user)); // idempoten
+  const view = await loyalty.loyaltyView(db, user.id_user);
+  assert.equal(view.completed, 1);
+  assert.equal(view.available.length, 1);
+  // Koneksi pool yang menganggur ditutup pg setelah 10 detik; tanpa jeda, penghapusan database uji memutusnya dan memicu uncaughtException.
+  await new Promise(resolve => setTimeout(resolve, 11_000));
+});
