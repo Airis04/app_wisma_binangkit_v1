@@ -13,7 +13,10 @@ function digest(value: string) {
 }
 export async function requestPasswordReset(email: string) {
   // Sink pengiriman lokal tidak boleh aktif di produksi; kode tidak pernah direspons/log.
-  if (process.env.NODE_ENV === "production" || (process.env.PASSWORD_RESET_DELIVERY ?? "file") !== "file") return { ok: false as const, status: 503, message: "Pengiriman kode belum dikonfigurasi. Hubungi pengelola." };
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const mailFrom = process.env.MAIL_FROM?.trim();
+  const useResend = !!resendKey && !!mailFrom;
+  if (!useResend && (process.env.NODE_ENV === "production" || (process.env.PASSWORD_RESET_DELIVERY ?? "file") !== "file")) return { ok: false as const, status: 503, message: "Pengiriman kode belum dikonfigurasi. Hubungi pengelola." };
   const emailHash = digest(email.trim().toLowerCase());
   const id = randomUUID();
   const code = String(randomInt(0, 1000000)).padStart(6, "0");
@@ -30,9 +33,24 @@ export async function requestPasswordReset(email: string) {
   if (result === null) return { ok: false as const, status: 429, message: "Terlalu banyak permintaan. Coba lagi setelah 15 menit." };
   if (result) {
     try {
-      const directory = path.join(privateRoot, "dev-mail");
-      await mkdir(directory, { recursive: true, mode: 0o700 });
-      await writeFile(path.join(directory, `${id}.json`), JSON.stringify({ email, code, expires_at: expires.toISOString() }), { mode: 0o600, flag: "wx" });
+      if (useResend) {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: mailFrom,
+            to: [email.trim().toLowerCase()],
+            subject: "Kode reset password Wisma Binangkit",
+            text: `Kode verifikasi Anda: ${code}\nKode berlaku 10 menit. Jangan bagikan kode ini kepada siapa pun.\nAbaikan email ini jika Anda tidak meminta reset password.`,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) throw new Error(`Resend ${res.status}`);
+      } else {
+        const directory = path.join(privateRoot, "dev-mail");
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await writeFile(path.join(directory, `${id}.json`), JSON.stringify({ email, code, expires_at: expires.toISOString() }), { mode: 0o600, flag: "wx" });
+      }
     } catch {
       await prisma.passwordReset.update({ where: { id_reset: id }, data: { digunakan_at: new Date() } });
       return { ok: false as const, status: 503, message: "Pengiriman kode gagal. Silakan coba lagi nanti." };
