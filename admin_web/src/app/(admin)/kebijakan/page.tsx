@@ -84,22 +84,31 @@ export default async function PoliciesPage() {
               <span className={hint}>Tinjau admin jika pengembalian belum dijanjikan. Pilih kembalikan selisih jika penginapan akan mencatat pengembalian secara manual.</span>
             </label>
           </>}
-          {kind === "LOYALTY" && <fieldset className="grid gap-3 sm:col-span-2">
-            <legend className="text-sm font-medium">Aturan kupon (maksimal {MAX_LOYALTY_RULES}; kosongkan baris yang tidak dipakai)</legend>
-            <p className={hint}>Tiap aturan berjalan sendiri: setiap kelipatan jumlah masa inap selesai, tamu mendapat 1 kupon sekali pakai. Contoh: aturan 5 dan 10 membuat tamu dengan 10 masa inap menerima 2 kupon dari aturan 5 dan 1 kupon dari aturan 10. Seluruh daftar disimpan sebagai satu revisi, jadi cantumkan semua aturan yang ingin tetap berlaku. Kupon yang sudah terbit tidak berubah.</p>
-            {Array.from({ length: MAX_LOYALTY_RULES }, (_, i) => {
-              const rule = loyalty?.rules[i];
-              return <div key={i} className="grid gap-3 sm:grid-cols-3">
-                <label className="text-sm">Setiap berapa masa inap <Input name={`stays_${i}`} type="number" min={1} max={100} defaultValue={rule?.stays} /></label>
-                <label className="text-sm">Persentase kupon
-                  <select name={`percent_${i}`} defaultValue={rule?.percent ?? ""} className="block w-full rounded border p-2">
-                    <option value="">Pilih potongan</option>{[5,10,15,20].map(p => <option key={p} value={p}>{p}%</option>)}
-                  </select>
-                </label>
-                <label className="text-sm">Masa berlaku (hari) <Input name={`validDays_${i}`} type="number" min={1} max={365} defaultValue={rule?.validDays} /></label>
-              </div>;
+          {kind === "LOYALTY" && <>
+            <label className="text-sm">Masa inap selesai untuk memperoleh kupon <Input name="stays_0" type="number" required min={1} max={100} defaultValue={loyalty?.rules[0]?.stays} /><span className={hint}>Satu reservasi dihitung setelah check-out tercatat.</span></label>
+            <label className="text-sm">Persentase kupon
+              <select name="percent_0" required defaultValue={loyalty?.rules[0]?.percent ?? ""} className="block w-full rounded border p-2">
+                <option value="">Pilih potongan</option>{[5,10,15,20].map(p => <option key={p} value={p}>{p}%</option>)}
+              </select>
+            </label>
+            <label className="text-sm">Masa berlaku kupon (hari) <Input name="validDays_0" type="number" required min={1} max={365} defaultValue={loyalty?.rules[0]?.validDays} /><span className={hint}>Dihitung sejak kupon diterbitkan.</span></label>
+            {Array.from({ length: MAX_LOYALTY_RULES - 1 }, (_, n) => {
+              const i = n + 1, rule = loyalty?.rules[i];
+              return <details key={i} open={!!rule} className="rounded-lg border border-slate-200 p-3 sm:col-span-2">
+                <summary className="cursor-pointer text-sm font-medium">Aturan kupon tambahan {i}{rule ? ` · setiap ${rule.stays} masa inap` : " (opsional)"}</summary>
+                <div className="mt-3 grid items-start gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm">Masa inap selesai untuk memperoleh kupon <Input name={`stays_${i}`} type="number" min={1} max={100} defaultValue={rule?.stays} /></label>
+                  <label className="grid gap-1.5 text-sm">Persentase kupon
+                    <select name={`percent_${i}`} defaultValue={rule?.percent ?? ""} className="block w-full rounded border p-2">
+                      <option value="">Pilih potongan</option>{[5,10,15,20].map(p => <option key={p} value={p}>{p}%</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1.5 text-sm">Masa berlaku kupon (hari) <Input name={`validDays_${i}`} type="number" min={1} max={365} defaultValue={rule?.validDays} /></label>
+                </div>
+              </details>;
             })}
-          </fieldset>}
+            <p className={`${hint} sm:col-span-2`}>Tiap aturan berjalan sendiri: setiap kelipatan jumlah masa inapnya, tamu mendapat 1 kupon sekali pakai. Seluruh aturan disimpan sebagai satu revisi, jadi isi semua aturan yang ingin tetap berlaku. Kupon yang sudah terbit tidak berubah.</p>
+          </>}
           <div className="rounded-lg bg-blue-50 p-3 sm:col-span-2">
             <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-blue-950"><input type="checkbox" name="enabled" defaultChecked={values?.enabled} /> Aktifkan kebijakan ini untuk tamu</label>
             <p className={hint}>Simpan dengan kotak kosong untuk mencatat kebijakan sebagai nonaktif.</p>
