@@ -1,7 +1,6 @@
 import { ArrowDownToLine, Clock3, ReceiptText, RotateCcw, Wallet } from "lucide-react";
 import Link from "next/link";
 
-import DasborAutoRefresh from "./_components/dasbor-auto-refresh";
 import FinancialSummaryCard from "@/components/financial-summary-card";
 import TrenLabaChart from "./_components/tren-laba-chart";
 import TabelVerifikasiPembayaran from "./_components/tabel-verifikasi-pembayaran";
@@ -41,7 +40,6 @@ export default async function DasborPage({ searchParams }: DasborPageProps) {
 
   return (
     <div className="space-y-6">
-      <DasborAutoRefresh />
 
       <header className="space-y-3">
         <h1 className="text-2xl font-bold text-slate-950 sm:text-3xl">Dasbor</h1>

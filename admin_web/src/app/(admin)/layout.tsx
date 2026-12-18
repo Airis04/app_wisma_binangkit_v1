@@ -7,6 +7,7 @@ import prisma from "@/lib/prisma";
 import AdminSidebar, { AdminMobileNavigation } from "./_components/admin-sidebar";
 import UserMenu from "./_components/user-menu";
 import LockBodyScroll from "./_components/lock-body-scroll";
+import AutoRefresh from "./_components/auto-refresh";
 
 export default async function AdminLayout({
   children,
@@ -31,6 +32,7 @@ export default async function AdminLayout({
   return (
     <div className="fixed inset-0 flex w-full overflow-hidden bg-[#F9FAFB]">
       <LockBodyScroll />
+      <AutoRefresh />
       <AdminSidebar />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

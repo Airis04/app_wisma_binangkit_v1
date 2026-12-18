@@ -29,7 +29,7 @@ export async function requestExport(_state: StageResult, form: FormData): Promis
       await tx.outboxJob.create({ data: { kind: "REPORT", payload: { exportId: id.data } } });
     });
     revalidatePath("/laporan");
-    return { ok: true, message: "Ekspor masuk antrean. Muat ulang halaman untuk melihat hasil." };
+    return { ok: true, message: "Ekspor masuk antrean. Status diperbarui otomatis; tombol unduh muncul setelah selesai." };
   } catch {
     return { ok: false, message: "Ekspor belum dapat dijadwalkan. Periksa antrean dan coba lagi." };
   }
