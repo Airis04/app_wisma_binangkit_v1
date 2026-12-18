@@ -38,30 +38,42 @@ export async function couponClaimValid(tx: Prisma.TransactionClient, reservation
 }
 
 export async function issueCoupons(tx: Prisma.TransactionClient, user: string) {
-  const rule = await loyaltyPolicy(tx);
-  if (!rule) return;
+  const policy = await loyaltyPolicy(tx);
+  if (!policy) return;
   await tx.$queryRaw`SELECT id_user FROM users WHERE id_user = ${user} FOR UPDATE`;
   const completed = await tx.reservation.count({ where: stayEnded(user) });
-  const issued = await tx.loyaltyCoupon.aggregate({ where: { id_user: user }, _max: { reward_index: true } });
-  const last = issued._max.reward_index ?? 0;
-  const earned = Math.floor(completed / rule.stays);
-  if (earned <= last) return;
-  const expires_at = new Date(Date.now() + rule.validDays * 86400000);
-  await tx.loyaltyCoupon.createMany({ data: Array.from({ length: earned - last }, (_, index) => ({
-    id_user: user, reward_index: last + index + 1, percent: rule.percent, expires_at,
-  })) });
+  const lastByRule = await lastRewardByRule(tx, user);
+  const now = Date.now();
+  // Tiap aturan dihitung sendiri: hak = masa inap selesai / jumlah masa inap aturan; yang diterbitkan hanya selisihnya.
+  const data = policy.rules.flatMap(rule => {
+    const last = lastByRule.get(rule.stays) ?? 0;
+    const earned = Math.floor(completed / rule.stays);
+    return Array.from({ length: Math.max(0, earned - last) }, (_, index) => ({
+      id_user: user, rule_stays: rule.stays, reward_index: last + index + 1, percent: rule.percent,
+      expires_at: new Date(now + rule.validDays * 86400000),
+    }));
+  });
+  if (data.length) await tx.loyaltyCoupon.createMany({ data });
+}
+
+async function lastRewardByRule(db: Prisma.TransactionClient, user: string) {
+  const rows = await db.loyaltyCoupon.groupBy({ by: ["rule_stays"], where: { id_user: user }, _max: { reward_index: true } });
+  return new Map(rows.map(row => [row.rule_stays, row._max.reward_index ?? 0]));
 }
 
 export async function loyaltyView(db: Prisma.TransactionClient, user: string) {
-  const [rule, count, coupons, issued] = await Promise.all([
+  const [policy, count, coupons, lastByRule] = await Promise.all([
     loyaltyPolicy(db), db.reservation.count({ where: stayEnded(user) }),
     db.loyaltyCoupon.findMany({ where: { id_user: user, expires_at: { gt: new Date() } }, orderBy: { expires_at: "asc" },
       include: { reservation: couponBooking }, take: 100 }),
-    db.loyaltyCoupon.aggregate({ where: { id_user: user }, _max: { reward_index: true } }),
+    lastRewardByRule(db, user),
   ]);
-  return { completed: count, threshold: rule?.stays ?? null,
-    progress: rule ? Math.max(0, Math.min(rule.stays, count - (issued._max.reward_index ?? 0) * rule.stays)) : null,
-    reward_percent: rule?.percent ?? null,
+  const rules = (policy?.rules ?? []).map(rule => ({ stays: rule.stays, percent: rule.percent, valid_days: rule.validDays,
+    progress: Math.max(0, Math.min(rule.stays, count - (lastByRule.get(rule.stays) ?? 0) * rule.stays)) }));
+  // threshold/progress/reward_percent tetap diisi untuk app lama: aturan yang paling dekat memberi hadiah berikutnya.
+  const next = [...rules].sort((a, b) => (a.stays - a.progress) - (b.stays - b.progress) || a.stays - b.stays)[0];
+  return { completed: count, threshold: next?.stays ?? null, progress: next?.progress ?? null,
+    reward_percent: next?.percent ?? null, rules,
     available: coupons.filter(coupon => !blocked(coupon.reservation)).map(coupon => ({
       id: coupon.id, percent: coupon.percent, expires_at: coupon.expires_at,
     })) };

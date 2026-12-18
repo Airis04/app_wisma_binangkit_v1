@@ -280,13 +280,14 @@ model UnitBlock {
 model LoyaltyCoupon {
   id String @id @default(uuid()) @db.Uuid
   id_user String @db.Char(10)
+  rule_stays Int @default(0)
   reward_index Int
   percent Int
   expires_at DateTime @db.Timestamptz(3)
   created_at DateTime @default(now()) @db.Timestamptz(3)
   reserved_by String? @unique @db.Char(10)
   reservation Reservation? @relation(fields: [reserved_by], references: [id_reservasi], onDelete: Restrict)
-  @@unique([id_user, reward_index])
+  @@unique([id_user, rule_stays, reward_index])
   @@index([id_user, expires_at])
   @@map("loyalty_coupons")
 }

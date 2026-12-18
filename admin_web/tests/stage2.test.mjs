@@ -148,15 +148,20 @@ test('Outbox dan ekspor PDF/XLSX memakai filter serta hak admin', async () => {
   }
 });
 
-test('Kupon terbit otomatis saat tanggal check-out lewat, tanpa check-out aktual', async () => {
+test('Beberapa aturan kupon berjalan bersamaan dan terbit otomatis saat tanggal check-out lewat', async () => {
   const loyalty = await import('../lib/loyalty.ts');
+  await db.policyRevision.create({ data: { kind: 'LOYALTY', admin_id: adminId, reason: 'Dua aturan sintetis',
+    settings: { enabled: true, rules: [{ stays: 1, percent: 5, validDays: 30 }, { stays: 2, percent: 10, validDays: 30 }] } } });
   const user = await db.user.findUniqueOrThrow({ where: { email: 'tamu2@example.test' } });
-  await ops.createCalendarEntry({ idUnit: 'UNT-900002', admin: adminId, start: new Date(day(-3)), end: new Date(day(-2)),
-    note: 'Menginap lampau', guest: user.id_user, key: randomUUID() });
+  for (const [from, to] of [[-5, -4], [-3, -2]]) {
+    await ops.createCalendarEntry({ idUnit: 'UNT-900002', admin: adminId, start: new Date(day(from)), end: new Date(day(to)),
+      note: 'Menginap lampau', guest: user.id_user, key: randomUUID() });
+  }
   for (let i = 0; i < 2; i++) await db.$transaction(tx => loyalty.issueCoupons(tx, user.id_user)); // idempoten
   const view = await loyalty.loyaltyView(db, user.id_user);
-  assert.equal(view.completed, 1);
-  assert.equal(view.available.length, 1);
+  assert.equal(view.completed, 2);
+  assert.deepEqual(view.available.map(coupon => coupon.percent).sort((a, b) => a - b), [5, 5, 10]);
+  assert.equal(view.rules.length, 2);
   // Koneksi pool yang menganggur ditutup pg setelah 10 detik; tanpa jeda, penghapusan database uji memutusnya dan memicu uncaughtException.
   await new Promise(resolve => setTimeout(resolve, 11_000));
 });

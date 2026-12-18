@@ -12,11 +12,24 @@ export const scheduleSettings = z.object({
   enabled: z.boolean(), checkInWib: wibClock, minHours: hours, maxChanges: z.number().int().min(1).max(10),
   lowerPrice: z.enum(["REVIEW", "REFUND_DIFFERENCE"]),
 });
-export const loyaltySettings = z.object({
-  enabled: z.boolean(), stays: z.number().int().min(1).max(100),
+export const loyaltyRule = z.object({
+  stays: z.number().int().min(1).max(100),
   percent: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(20)]),
   validDays: z.number().int().min(1).max(365),
 });
+export const MAX_LOYALTY_RULES = 5;
+// Format lama menyimpan satu aturan datar ({stays, percent, validDays}); dibaca sebagai daftar berisi satu aturan.
+export const loyaltySettings = z.preprocess(raw => {
+  if (raw && typeof raw === "object" && !("rules" in raw) && "stays" in raw) {
+    const { enabled, stays, percent, validDays } = raw as Record<string, unknown>;
+    return { enabled, rules: [{ stays, percent, validDays }] };
+  }
+  return raw;
+}, z.object({
+  enabled: z.boolean(),
+  rules: z.array(loyaltyRule).min(1).max(MAX_LOYALTY_RULES)
+    .refine(rules => new Set(rules.map(rule => rule.stays)).size === rules.length, "Jumlah masa inap tiap aturan harus berbeda"),
+}));
 export const policySchemas = { CANCELLATION: cancellationSettings, SCHEDULE: scheduleSettings, LOYALTY: loyaltySettings };
 export type PolicyKind = keyof typeof policySchemas;
 export async function lastPolicy(db: Prisma.TransactionClient, kind: PolicyKind) {

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { currentAdminId } from "@/lib/admin-access";
-import { policySchemas, type PolicyKind } from "@/lib/stage2-policies";
+import { MAX_LOYALTY_RULES, policySchemas, type PolicyKind } from "@/lib/stage2-policies";
 import type { StageResult } from "@/components/stage-form";
 
 export async function savePolicy(kind: PolicyKind, _state: StageResult, form: FormData): Promise<StageResult> {
@@ -21,7 +21,9 @@ export async function savePolicy(kind: PolicyKind, _state: StageResult, form: Fo
     CANCELLATION: { enabled, checkInWib: form.get("checkInWib"), windowHours: number("windowHours"),
       shortPercent: number("shortPercent"), earlyPercent: earlyPercent == null || earlyPercent === "" ? null : number("earlyPercent") },
     SCHEDULE: { enabled, checkInWib: form.get("checkInWib"), minHours: number("minHours"), maxChanges: number("maxChanges"), lowerPrice: form.get("lowerPrice") },
-    LOYALTY: { enabled, stays: number("stays"), percent: number("percent"), validDays: number("validDays") },
+    LOYALTY: { enabled, rules: Array.from({ length: MAX_LOYALTY_RULES }, (_, i) => i)
+      .filter(i => String(form.get(`stays_${i}`) ?? "").trim() !== "") // baris kosong dilewati
+      .map(i => ({ stays: number(`stays_${i}`), percent: number(`percent_${i}`), validDays: number(`validDays_${i}`) })) },
   };
   const settings = policySchemas[kind].safeParse(fields[kind]);
   const reason = z.string().trim().min(3).max(500).safeParse(form.get("reason"));
