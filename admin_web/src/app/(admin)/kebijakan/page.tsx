@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { isCurrentAdmin } from "@/lib/admin-access";
-import { MAX_LOYALTY_RULES, policySchemas, schedulePolicy, type PolicyKind } from "@/lib/stage2-policies";
+import { policySchemas, schedulePolicy, type PolicyKind } from "@/lib/stage2-policies";
 import { cancellationPolicy } from "@/lib/refund-policy";
 import { StageForm } from "@/components/stage-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { savePolicy } from "./actions";
+import { removeLoyaltyRule, savePolicy } from "./actions";
 
 const sections = { CANCELLATION: "Pembatalan dan refund", SCHEDULE: "Perubahan jadwal", LOYALTY: "Loyalitas dan kupon" } as const;
 const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -64,6 +64,17 @@ export default async function PoliciesPage() {
         {kind !== "LOYALTY" && !values?.enabled && !fallback && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
           Pengajuan tamu ditutup. Lengkapi kebijakan sesuai keputusan pemilik, centang aktivasi, lalu simpan.
         </p>}
+        {kind === "LOYALTY" && loyalty && <div className="rounded-lg border border-slate-200 p-3 text-sm">
+          <p className="font-medium">Aturan kupon yang tersimpan</p>
+          <ul className="mt-2 space-y-1">
+            {loyalty.rules.map(rule => <li key={rule.stays} className="flex flex-wrap items-center justify-between gap-2">
+              <span>Setiap {rule.stays} masa inap → kupon {rule.percent}% · berlaku {rule.validDays} hari</span>
+              {loyalty.rules.length > 1 && <form action={removeLoyaltyRule}><input type="hidden" name="stays" value={rule.stays} />
+                <button type="submit" className="rounded border border-red-200 px-2 py-1 text-red-800 hover:bg-red-50">Hapus</button></form>}
+            </li>)}
+          </ul>
+          <p className={`${hint} mt-2`}>Setiap simpan menambah satu aturan, atau memperbarui aturan dengan jumlah masa inap yang sama. Aturan lain tetap berlaku. Kotak aktivasi di bawah berlaku untuk semua aturan sekaligus.</p>
+        </div>}
         <StageForm action={savePolicy.bind(null, kind)} label="Simpan kebijakan" className="grid items-start gap-4 sm:grid-cols-2 [&>button]:w-fit [&>label]:grid [&>label]:gap-1.5">
           {kind !== "LOYALTY" && <label className="text-sm font-medium">Jam check-in (WIB) <Input name="checkInWib" type="time" required defaultValue={cancel?.checkInWib ?? schedule?.checkInWib} /><span className={hint}>Jam kedatangan resmi penginapan. Sistem menghitung batas dari jam ini.</span></label>}
           {kind === "CANCELLATION" && <>
@@ -85,29 +96,13 @@ export default async function PoliciesPage() {
             </label>
           </>}
           {kind === "LOYALTY" && <>
-            <label className="text-sm">Masa inap selesai untuk memperoleh kupon <Input name="stays_0" type="number" required min={1} max={100} defaultValue={loyalty?.rules[0]?.stays} /><span className={hint}>Satu reservasi dihitung setelah check-out tercatat.</span></label>
+            <label className="text-sm">Masa inap selesai untuk memperoleh kupon <Input name="stays" type="number" required min={1} max={100} /><span className={hint}>Satu reservasi dihitung setelah check-out tercatat.</span></label>
             <label className="text-sm">Persentase kupon
-              <select name="percent_0" required defaultValue={loyalty?.rules[0]?.percent ?? ""} className="block w-full rounded border p-2">
+              <select name="percent" required defaultValue="" className="block w-full rounded border p-2">
                 <option value="">Pilih potongan</option>{[5,10,15,20].map(p => <option key={p} value={p}>{p}%</option>)}
               </select>
             </label>
-            <label className="text-sm">Masa berlaku kupon (hari) <Input name="validDays_0" type="number" required min={1} max={365} defaultValue={loyalty?.rules[0]?.validDays} /><span className={hint}>Dihitung sejak kupon diterbitkan.</span></label>
-            {Array.from({ length: MAX_LOYALTY_RULES - 1 }, (_, n) => {
-              const i = n + 1, rule = loyalty?.rules[i];
-              return <details key={i} open={!!rule} className="rounded-lg border border-slate-200 p-3 sm:col-span-2">
-                <summary className="cursor-pointer text-sm font-medium">Aturan kupon tambahan {i}{rule ? ` · setiap ${rule.stays} masa inap` : " (opsional)"}</summary>
-                <div className="mt-3 grid items-start gap-4 sm:grid-cols-2">
-                  <label className="grid gap-1.5 text-sm">Masa inap selesai untuk memperoleh kupon <Input name={`stays_${i}`} type="number" min={1} max={100} defaultValue={rule?.stays} /></label>
-                  <label className="grid gap-1.5 text-sm">Persentase kupon
-                    <select name={`percent_${i}`} defaultValue={rule?.percent ?? ""} className="block w-full rounded border p-2">
-                      <option value="">Pilih potongan</option>{[5,10,15,20].map(p => <option key={p} value={p}>{p}%</option>)}
-                    </select>
-                  </label>
-                  <label className="grid gap-1.5 text-sm">Masa berlaku kupon (hari) <Input name={`validDays_${i}`} type="number" min={1} max={365} defaultValue={rule?.validDays} /></label>
-                </div>
-              </details>;
-            })}
-            <p className={`${hint} sm:col-span-2`}>Tiap aturan berjalan sendiri: setiap kelipatan jumlah masa inapnya, tamu mendapat 1 kupon sekali pakai. Seluruh aturan disimpan sebagai satu revisi, jadi isi semua aturan yang ingin tetap berlaku. Kupon yang sudah terbit tidak berubah.</p>
+            <label className="text-sm">Masa berlaku kupon (hari) <Input name="validDays" type="number" required min={1} max={365} /><span className={hint}>Dihitung sejak kupon diterbitkan.</span></label>
           </>}
           <div className="rounded-lg bg-blue-50 p-3 sm:col-span-2">
             <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-blue-950"><input type="checkbox" name="enabled" defaultChecked={values?.enabled} /> Aktifkan kebijakan ini untuk tamu</label>
